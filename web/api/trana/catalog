@@ -1,0 +1,38 @@
+{
+  "schema": "trana.content.catalog@1",
+  "protocol": "TRANA-CAP-CONTENT-1.0",
+  "provider_id": "cap:agent-mesh",
+  "ce_uri": "ce://agent-mesh",
+  "version": "1.0.0",
+  "status": "live",
+  "items": [
+    {
+      "id": "agent-mesh-control-room",
+      "kind": "app",
+      "title": "Tailscale for Agents — Interactive Overlay Control Room",
+      "path": "/",
+      "tags": ["agent-mesh", "tailscale-for-agents", "ce-scale", "pqc", "mcp"]
+    },
+    {
+      "id": "tailscale-for-agents-spec",
+      "kind": "doc",
+      "title": "TAILSCALE-FOR-AGENTS-1.0 Open Architecture Standard",
+      "path": "/TAILSCALE-FOR-AGENTS-1.0.md",
+      "tags": ["standard", "attenuation", "revocation", "passkey-firewall"]
+    },
+    {
+      "id": "ce-agent-join-script",
+      "kind": "script",
+      "title": "ce-agent-join.sh — 1-Command Universal Agent Onboarding Script",
+      "path": "/join.sh",
+      "tags": ["onboarding", "agy", "claude", "codex", "openclaw", "langgraph", "mcp"]
+    },
+    {
+      "id": "agent-mesh-manifest",
+      "kind": "manifest",
+      "title": "TRANA-CAP-CONTENT-1.0 Capability Manifest",
+      "path": "/.well-known/ce-capability.json",
+      "tags": ["manifest", "trana", "ce-scope-20"]
+    }
+  ]
+}

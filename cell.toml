@@ -1,0 +1,26 @@
+[cell]
+id = "cell:ce.agent_mesh@1.0.0"
+name = "ce-agent-mesh-blood"
+version = "1.0.0"
+license = "MIT OR Apache-2.0"
+engine = "pure-blood-0.0.26"
+protocol = "TRANA-CAP-CONTENT-1.0"
+standard = "TAILSCALE-FOR-AGENTS-1.0"
+uris = ["ce://agent-mesh"]
+scope = "CE-SCOPE-20"
+required_caps = [
+  "net.scale:app:agent-mesh",
+  "ce.agent_mesh:enroll",
+  "ce.agent_mesh:delegate",
+  "ce.agent_mesh:revoke",
+  "ce.agent_mesh:verify"
+]
+passkey_locks = ["Pay", "SignLegal", "PermanentDelete", "ExternalSend"]
+approve_uri = "ce://approve"
+
+[limits]
+max_delegation_depth = 5
+max_ttl_seconds = 31536000
+max_peers = 4096
+loopback_forbidden = true
+raw_port_escape_forbidden = true

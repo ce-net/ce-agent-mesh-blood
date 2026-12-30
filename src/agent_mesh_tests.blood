@@ -1,0 +1,329 @@
+namespace ce_agent_mesh
+
+priv const KEY_ROOT: str = "1111111111111111111111111111111111111111111111111111111111111111"
+priv const KEY_LEAD: str = "2222222222222222222222222222222222222222222222222222222222222222"
+priv const KEY_SUB1: str = "3333333333333333333333333333333333333333333333333333333333333333"
+priv const KEY_SUB2: str = "4444444444444444444444444444444444444444444444444444444444444444"
+priv const KEY_SUB3: str = "5555555555555555555555555555555555555555555555555555555555555555"
+priv const KEY_SUB4: str = "6666666666666666666666666666666666666666666666666666666666666666"
+priv const KEY_SUB5: str = "7777777777777777777777777777777777777777777777777777777777777777"
+priv const KEY_SUB6: str = "8888888888888888888888888888888888888888888888888888888888888888"
+priv const NOW_BASE: u64 = 1798590000
+
+test "01 deterministic peer enrollment and invalid pubkey or duplicate denial" {
+    let st1 = new_agent_mesh_state()
+    let st2 = new_agent_mesh_state()
+    let p1 = enroll_peer(mut st1, "ceo-agy", KEY_ROOT, AgentFramework.Agy, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+    let p2 = enroll_peer(mut st2, "ceo-agy", KEY_ROOT, AgentFramework.Agy, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+    assert(p1.peer_id == p2.peer_id)
+    assert(p1.peer_cid == p2.peer_cid)
+    assert(p1.org_scope == "org:ce-net")
+    assert(!p1.revoked)
+
+    let dup = try {
+        enroll_peer(mut st1, "ceo-clone", KEY_ROOT, AgentFramework.Codex, "ce-net", MeshScope.OrgInternal, OverlayRail.TailscaleBridge, NOW_BASE)?
+    }
+    if dup is .Err(e) {
+        assert(e == MeshError.DuplicatePeer)
+    } else {
+        assert(false)
+    }
+
+    let short_key = try {
+        enroll_peer(mut st1, "bad-key-bot", "abcd1234", AgentFramework.ClaudeCode, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+    }
+    if short_key is .Err(e) {
+        assert(e == MeshError.InvalidPubkey)
+    } else {
+        assert(false)
+    }
+
+    let zero_key = try {
+        enroll_peer(mut st1, "zero-key-bot", "0000000000000000000000000000000000000000000000000000000000000000", AgentFramework.OpenClaw, "ce-net", MeshScope.OrgInternal, OverlayRail.HttpsRelay, NOW_BASE)?
+    }
+    if zero_key is .Err(e) {
+        assert(e == MeshError.InvalidPubkey)
+    } else {
+        assert(false)
+    }
+}
+
+test "02 root grant issuance and authorized ce capability call" {
+    let st = new_agent_mesh_state()
+    let root = enroll_peer(mut st, "owner-root", KEY_ROOT, AgentFramework.Agy, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, NOW_BASE)?
+    let worker = enroll_peer(mut st, "claude-worker", KEY_LEAD, AgentFramework.ClaudeCode, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+
+    let g = issue_root_grant(
+        mut st,
+        root.peer_id,
+        worker.peer_id,
+        ["ce://agent-mesh", "ce://brand/spec"],
+        [AgentRight.Discover, AgentRight.Read, AgentRight.Invoke],
+        NOW_BASE + 86400,
+        NOW_BASE,
+    )?
+    assert(g.depth == 0)
+    assert(g.parent_grant_id == "root")
+
+    let d1 = authorize_call(st, g.grant_id, worker.peer_id, "ce://agent-mesh/status", AgentRight.Read, "mesh.status", NOW_BASE + 10)?
+    assert(d1.allowed)
+    assert(d1.decision_cid.starts_with("cid:agent-decision-"))
+
+    let d2 = authorize_call(st, g.grant_id, worker.peer_id, "ce://brand/spec", AgentRight.Invoke, "brand.inspect", NOW_BASE + 10)?
+    assert(d2.allowed)
+}
+
+test "03 five hop hierarchical attenuation succeeds and hop six fails closed" {
+    let st = new_agent_mesh_state()
+    let p0 = enroll_peer(mut st, "root-agy", KEY_ROOT, AgentFramework.Agy, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, NOW_BASE)?
+    let p1 = enroll_peer(mut st, "hop-one", KEY_LEAD, AgentFramework.ClaudeCode, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+    let p2 = enroll_peer(mut st, "hop-two", KEY_SUB1, AgentFramework.Codex, "ce-net", MeshScope.OrgInternal, OverlayRail.TailscaleBridge, NOW_BASE)?
+    let p3 = enroll_peer(mut st, "hop-three", KEY_SUB2, AgentFramework.OpenClaw, "ce-net", MeshScope.InvitedPartner, OverlayRail.NetBirdBridge, NOW_BASE)?
+    let p4 = enroll_peer(mut st, "hop-four", KEY_SUB3, AgentFramework.LangGraph, "ce-net", MeshScope.InvitedPartner, OverlayRail.HttpsRelay, NOW_BASE)?
+    let p5 = enroll_peer(mut st, "hop-five", KEY_SUB4, AgentFramework.CrewAi, "ce-net", MeshScope.PublicReadOnly, OverlayRail.HttpsRelay, NOW_BASE)?
+    let p6 = enroll_peer(mut st, "hop-six", KEY_SUB5, AgentFramework.McpGeneric, "ce-net", MeshScope.PublicReadOnly, OverlayRail.HttpsRelay, NOW_BASE)?
+
+    let g0 = issue_root_grant(mut st, p0.peer_id, p1.peer_id, ["ce://agent-mesh", "ce://brand"], [AgentRight.Read, AgentRight.Invoke, AgentRight.Delegate], NOW_BASE + 10000, NOW_BASE)?
+    let g1 = delegate_grant(mut st, g0.grant_id, p1.peer_id, p2.peer_id, ["ce://agent-mesh"], [AgentRight.Read, AgentRight.Invoke, AgentRight.Delegate], NOW_BASE + 8000, NOW_BASE + 1)?
+    let g2 = delegate_grant(mut st, g1.grant_id, p2.peer_id, p3.peer_id, ["ce://agent-mesh/api"], [AgentRight.Read, AgentRight.Delegate], NOW_BASE + 6000, NOW_BASE + 2)?
+    let g3 = delegate_grant(mut st, g2.grant_id, p3.peer_id, p4.peer_id, ["ce://agent-mesh/api/v1"], [AgentRight.Read, AgentRight.Delegate], NOW_BASE + 4000, NOW_BASE + 3)?
+    let g4 = delegate_grant(mut st, g3.grant_id, p4.peer_id, p5.peer_id, ["ce://agent-mesh/api/v1/nodes"], [AgentRight.Read, AgentRight.Delegate], NOW_BASE + 2000, NOW_BASE + 4)?
+    let g5 = delegate_grant(mut st, g4.grant_id, p5.peer_id, p6.peer_id, ["ce://agent-mesh/api/v1/nodes/list"], [AgentRight.Read, AgentRight.Delegate], NOW_BASE + 1000, NOW_BASE + 5)?
+    assert(g5.depth == 5)
+
+    let ok = authorize_call(st, g5.grant_id, p6.peer_id, "ce://agent-mesh/api/v1/nodes/list", AgentRight.Read, "nodes.list", NOW_BASE + 10)?
+    assert(ok.allowed)
+
+    let p7 = enroll_peer(mut st, "hop-seven", KEY_SUB6, AgentFramework.Pi, "ce-net", MeshScope.PublicReadOnly, OverlayRail.HttpsRelay, NOW_BASE)?
+    let too_deep = try {
+        delegate_grant(mut st, g5.grant_id, p6.peer_id, p7.peer_id, ["ce://agent-mesh/api/v1/nodes/list"], [AgentRight.Read], NOW_BASE + 500, NOW_BASE + 6)?
+    }
+    if too_deep is .Err(e) {
+        assert(e == MeshError.MaxDepthExceeded)
+    } else {
+        assert(false)
+    }
+}
+
+test "04 right escalation attempt strictly returns EscalationDenied" {
+    let st = new_agent_mesh_state()
+    let root = enroll_peer(mut st, "owner-root", KEY_ROOT, AgentFramework.Agy, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, NOW_BASE)?
+    let parent = enroll_peer(mut st, "lead-bot", KEY_LEAD, AgentFramework.ClaudeCode, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+    let child = enroll_peer(mut st, "sub-bot", KEY_SUB1, AgentFramework.Codex, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+
+    let g = issue_root_grant(mut st, root.peer_id, parent.peer_id, ["ce://agent-mesh"], [AgentRight.Read, AgentRight.Delegate], NOW_BASE + 3600, NOW_BASE)?
+    let esc = try {
+        delegate_grant(mut st, g.grant_id, parent.peer_id, child.peer_id, ["ce://agent-mesh"], [AgentRight.Read, AgentRight.Admin], NOW_BASE + 1800, NOW_BASE + 10)?
+    }
+    if esc is .Err(e) {
+        assert(e == MeshError.EscalationDenied)
+    } else {
+        assert(false)
+    }
+}
+
+test "05 uri scope widening attempt strictly returns EscalationDenied" {
+    let st = new_agent_mesh_state()
+    let root = enroll_peer(mut st, "owner-root", KEY_ROOT, AgentFramework.Agy, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, NOW_BASE)?
+    let parent = enroll_peer(mut st, "lead-bot", KEY_LEAD, AgentFramework.ClaudeCode, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+    let child = enroll_peer(mut st, "sub-bot", KEY_SUB1, AgentFramework.OpenClaw, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+
+    let g = issue_root_grant(mut st, root.peer_id, parent.peer_id, ["ce://agent-mesh/docs"], [AgentRight.Read, AgentRight.Delegate], NOW_BASE + 3600, NOW_BASE)?
+    let widen_root = try {
+        delegate_grant(mut st, g.grant_id, parent.peer_id, child.peer_id, ["ce://agent-mesh"], [AgentRight.Read], NOW_BASE + 1800, NOW_BASE + 10)?
+    }
+    if widen_root is .Err(e) {
+        assert(e == MeshError.EscalationDenied)
+    } else {
+        assert(false)
+    }
+
+    let widen_other = try {
+        delegate_grant(mut st, g.grant_id, parent.peer_id, child.peer_id, ["ce://accounting"], [AgentRight.Read], NOW_BASE + 1800, NOW_BASE + 10)?
+    }
+    if widen_other is .Err(e) {
+        assert(e == MeshError.EscalationDenied)
+    } else {
+        assert(false)
+    }
+}
+
+test "06 expiry extension and non delegate right attempts fail closed" {
+    let st = new_agent_mesh_state()
+    let root = enroll_peer(mut st, "owner-root", KEY_ROOT, AgentFramework.Agy, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, NOW_BASE)?
+    let parent = enroll_peer(mut st, "lead-bot", KEY_LEAD, AgentFramework.ClaudeCode, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+    let child = enroll_peer(mut st, "sub-bot", KEY_SUB1, AgentFramework.LangGraph, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+
+    let g_del = issue_root_grant(mut st, root.peer_id, parent.peer_id, ["ce://agent-mesh"], [AgentRight.Read, AgentRight.Delegate], NOW_BASE + 3600, NOW_BASE)?
+    let extend = try {
+        delegate_grant(mut st, g_del.grant_id, parent.peer_id, child.peer_id, ["ce://agent-mesh"], [AgentRight.Read], NOW_BASE + 7200, NOW_BASE + 10)?
+    }
+    if extend is .Err(e) {
+        assert(e == MeshError.EscalationDenied)
+    } else {
+        assert(false)
+    }
+
+    let g_nodel = issue_root_grant(mut st, root.peer_id, parent.peer_id, ["ce://agent-mesh"], [AgentRight.Read], NOW_BASE + 3600, NOW_BASE)?
+    let no_del = try {
+        delegate_grant(mut st, g_nodel.grant_id, parent.peer_id, child.peer_id, ["ce://agent-mesh"], [AgentRight.Read], NOW_BASE + 1800, NOW_BASE + 10)?
+    }
+    if no_del is .Err(e) {
+        assert(e == MeshError.EscalationDenied)
+    } else {
+        assert(false)
+    }
+}
+
+test "07 instant revocation cascade on parent grant denies all descendants" {
+    let st = new_agent_mesh_state()
+    let p0 = enroll_peer(mut st, "owner-root", KEY_ROOT, AgentFramework.Agy, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, NOW_BASE)?
+    let p1 = enroll_peer(mut st, "parent-bot", KEY_LEAD, AgentFramework.ClaudeCode, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+    let p2 = enroll_peer(mut st, "child-bot", KEY_SUB1, AgentFramework.Codex, "ce-net", MeshScope.OrgInternal, OverlayRail.TailscaleBridge, NOW_BASE)?
+    let p3 = enroll_peer(mut st, "grandchild-bot", KEY_SUB2, AgentFramework.AutoGen, "ce-net", MeshScope.OrgInternal, OverlayRail.HttpsRelay, NOW_BASE)?
+
+    let g0 = issue_root_grant(mut st, p0.peer_id, p1.peer_id, ["ce://agent-mesh"], [AgentRight.Read, AgentRight.Delegate], NOW_BASE + 7200, NOW_BASE)?
+    let g1 = delegate_grant(mut st, g0.grant_id, p1.peer_id, p2.peer_id, ["ce://agent-mesh"], [AgentRight.Read, AgentRight.Delegate], NOW_BASE + 3600, NOW_BASE + 5)?
+    let g2 = delegate_grant(mut st, g1.grant_id, p2.peer_id, p3.peer_id, ["ce://agent-mesh/docs"], [AgentRight.Read], NOW_BASE + 1800, NOW_BASE + 6)?
+
+    let before = authorize_call(st, g2.grant_id, p3.peer_id, "ce://agent-mesh/docs", AgentRight.Read, "docs.read", NOW_BASE + 10)?
+    assert(before.allowed)
+
+    let revoked_n = revoke_grant_cascade(mut st, g0.grant_id)?
+    assert(revoked_n == 3)
+
+    let d_parent = try { authorize_call(st, g0.grant_id, p1.peer_id, "ce://agent-mesh", AgentRight.Read, "docs.read", NOW_BASE + 11)? }
+    let d_child = try { authorize_call(st, g1.grant_id, p2.peer_id, "ce://agent-mesh", AgentRight.Read, "docs.read", NOW_BASE + 11)? }
+    let d_grand = try { authorize_call(st, g2.grant_id, p3.peer_id, "ce://agent-mesh/docs", AgentRight.Read, "docs.read", NOW_BASE + 11)? }
+    if d_parent is .Err(e0) { assert(e0 == MeshError.RevokedGrant) } else { assert(false) }
+    if d_child is .Err(e1) { assert(e1 == MeshError.RevokedGrant) } else { assert(false) }
+    if d_grand is .Err(e2) { assert(e2 == MeshError.RevokedGrant) } else { assert(false) }
+}
+
+test "08 instant peer revocation cascade revokes issuer and subject grant trees" {
+    let st = new_agent_mesh_state()
+    let p0 = enroll_peer(mut st, "owner-root", KEY_ROOT, AgentFramework.Agy, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, NOW_BASE)?
+    let p1 = enroll_peer(mut st, "rogue-lead", KEY_LEAD, AgentFramework.OpenClaw, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+    let p2 = enroll_peer(mut st, "sub-worker", KEY_SUB1, AgentFramework.OllamaQwen, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+
+    let g0 = issue_root_grant(mut st, p0.peer_id, p1.peer_id, ["ce://agent-mesh"], [AgentRight.Read, AgentRight.Delegate], NOW_BASE + 7200, NOW_BASE)?
+    let g1 = delegate_grant(mut st, g0.grant_id, p1.peer_id, p2.peer_id, ["ce://agent-mesh"], [AgentRight.Read], NOW_BASE + 3600, NOW_BASE + 5)?
+
+    let n = revoke_peer_cascade(mut st, p1.peer_id)?
+    assert(n == 2)
+
+    let res = try { authorize_call(st, g1.grant_id, p2.peer_id, "ce://agent-mesh", AgentRight.Read, "mesh.read", NOW_BASE + 20)? }
+    if res is .Err(e) {
+        assert(e == MeshError.RevokedGrant)
+    } else {
+        assert(false)
+    }
+}
+
+test "09 raw tcp port escape and loopback urls strictly fail closed" {
+    let st = new_agent_mesh_state()
+    let p0 = enroll_peer(mut st, "owner-root", KEY_ROOT, AgentFramework.Agy, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, NOW_BASE)?
+    let p1 = enroll_peer(mut st, "sandbox-bot", KEY_LEAD, AgentFramework.Codex, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+    let g = issue_root_grant(mut st, p0.peer_id, p1.peer_id, ["ce://agent-mesh"], [AgentRight.Admin], NOW_BASE + 3600, NOW_BASE)?
+
+    let r_tcp = try { authorize_call(st, g.grant_id, p1.peer_id, "tcp://10.0.0.5:5432", AgentRight.Invoke, "db.connect", NOW_BASE + 5)? }
+    let r_ssh = try { authorize_call(st, g.grant_id, p1.peer_id, "ssh://10.0.0.5:22", AgentRight.Invoke, "ssh.exec", NOW_BASE + 5)? }
+    let r_http = try { authorize_call(st, g.grant_id, p1.peer_id, "http://169.254.169.254/latest", AgentRight.Read, "meta.get", NOW_BASE + 5)? }
+    let r_raw_port = try { authorize_call(st, g.grant_id, p1.peer_id, "ce://agent-mesh:8080", AgentRight.Read, "raw.port", NOW_BASE + 5)? }
+    let r_loop1 = try { authorize_call(st, g.grant_id, p1.peer_id, "http://127.0.0.1:7780/ce/agent-mesh", AgentRight.Read, "loop.read", NOW_BASE + 5)? }
+    let r_loop2 = try { authorize_call(st, g.grant_id, p1.peer_id, "ce://localhost/admin", AgentRight.Read, "loop.read", NOW_BASE + 5)? }
+
+    if r_tcp is .Err(e1) { assert(e1 == MeshError.RawPortEscapeForbidden) } else { assert(false) }
+    if r_ssh is .Err(e2) { assert(e2 == MeshError.RawPortEscapeForbidden) } else { assert(false) }
+    if r_http is .Err(e3) { assert(e3 == MeshError.RawPortEscapeForbidden) } else { assert(false) }
+    if r_raw_port is .Err(e4) { assert(e4 == MeshError.RawPortEscapeForbidden) } else { assert(false) }
+    if r_loop1 is .Err(e5) { assert(e5 == MeshError.LoopbackForbidden) } else { assert(false) }
+    if r_loop2 is .Err(e6) { assert(e6 == MeshError.LoopbackForbidden) } else { assert(false) }
+}
+
+test "10 all four hardware passkey locks deny even admin grants" {
+    let st = new_agent_mesh_state()
+    let p0 = enroll_peer(mut st, "owner-root", KEY_ROOT, AgentFramework.Agy, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, NOW_BASE)?
+    let p1 = enroll_peer(mut st, "admin-remote", KEY_LEAD, AgentFramework.ClaudeCode, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, NOW_BASE)?
+    let g = issue_root_grant(mut st, p0.peer_id, p1.peer_id, ["ce://agent-mesh", "ce://market"], [AgentRight.Admin], NOW_BASE + 3600, NOW_BASE)?
+
+    let d_pay = try { authorize_call(st, g.grant_id, p1.peer_id, "ce://market", AgentRight.Invoke, "escrow_release", NOW_BASE + 5)? }
+    let d_legal = try { authorize_call(st, g.grant_id, p1.peer_id, "ce://agent-mesh", AgentRight.Invoke, "contract_sign", NOW_BASE + 5)? }
+    let d_del = try { authorize_call(st, g.grant_id, p1.peer_id, "ce://agent-mesh", AgentRight.Invoke, "permanent_delete", NOW_BASE + 5)? }
+    let d_ext = try { authorize_call(st, g.grant_id, p1.peer_id, "ce://agent-mesh", AgentRight.Invoke, "external_send", NOW_BASE + 5)? }
+
+    if d_pay is .Err(e1) { assert(e1 == MeshError.PasskeyRequiredPay) } else { assert(false) }
+    if d_legal is .Err(e2) { assert(e2 == MeshError.PasskeyRequiredSignLegal) } else { assert(false) }
+    if d_del is .Err(e3) { assert(e3 == MeshError.PasskeyRequiredPermanentDelete) } else { assert(false) }
+    if d_ext is .Err(e4) { assert(e4 == MeshError.PasskeyRequiredExternalSend) } else { assert(false) }
+}
+
+test "11 missing grant expired grant wrong caller and out of scope uri fail closed" {
+    let st = new_agent_mesh_state()
+    let p0 = enroll_peer(mut st, "owner-root", KEY_ROOT, AgentFramework.Agy, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, NOW_BASE)?
+    let p1 = enroll_peer(mut st, "agent-alpha", KEY_LEAD, AgentFramework.Pi, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+    let p2 = enroll_peer(mut st, "agent-beta", KEY_SUB1, AgentFramework.OpenCode, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, NOW_BASE)?
+    let g = issue_root_grant(mut st, p0.peer_id, p1.peer_id, ["ce://brand"], [AgentRight.Read], NOW_BASE + 100, NOW_BASE)?
+
+    let m = try { authorize_call(st, "", p1.peer_id, "ce://brand", AgentRight.Read, "brand.read", NOW_BASE + 10)? }
+    let exp = try { authorize_call(st, g.grant_id, p1.peer_id, "ce://brand", AgentRight.Read, "brand.read", NOW_BASE + 100)? }
+    let spoof = try { authorize_call(st, g.grant_id, p2.peer_id, "ce://brand", AgentRight.Read, "brand.read", NOW_BASE + 10)? }
+    let oos = try { authorize_call(st, g.grant_id, p1.peer_id, "ce://accounting", AgentRight.Read, "acct.read", NOW_BASE + 10)? }
+
+    if m is .Err(e1) { assert(e1 == MeshError.MissingGrant) } else { assert(false) }
+    if exp is .Err(e2) { assert(e2 == MeshError.ExpiredGrant) } else { assert(false) }
+    if spoof is .Err(e3) { assert(e3 == MeshError.ScopeDenied) } else { assert(false) }
+    if oos is .Err(e4) { assert(e4 == MeshError.ScopeDenied) } else { assert(false) }
+}
+
+test "12 secret scanner rejects embedded tokens and private keys fail closed" {
+    let s1 = try { scan_no_secrets("-----BEGIN PRIVATE KEY-----")? }
+    let s2 = try { scan_no_secrets("Bearer eyJhbGciOiJIUzI1NiJ9")? }
+    let s3 = try { scan_no_secrets("ghp_1234567890abcdef")? }
+    let s4 = try { validate_ce_uri("ce://agent-mesh/sk-proj-secret")? }
+
+    if s1 is .Err(e1) { assert(e1 == MeshError.SecretRejected) } else { assert(false) }
+    if s2 is .Err(e2) { assert(e2 == MeshError.SecretRejected) } else { assert(false) }
+    if s3 is .Err(e3) { assert(e3 == MeshError.SecretRejected) } else { assert(false) }
+    if s4 is .Err(e4) { assert(e4 == MeshError.SecretRejected) } else { assert(false) }
+}
+
+test "13 cross framework multi overlay routing and parser round trips" {
+    assert(parse_framework("agy") == .Some(AgentFramework.Agy))
+    assert(parse_framework("claude-code") == .Some(AgentFramework.ClaudeCode))
+    assert(parse_framework("codex") == .Some(AgentFramework.Codex))
+    assert(parse_framework("openclaw") == .Some(AgentFramework.OpenClaw))
+    assert(parse_framework("langgraph") == .Some(AgentFramework.LangGraph))
+    assert(parse_framework("qwen4") == .Some(AgentFramework.OllamaQwen))
+    assert(parse_framework("mcp") == .Some(AgentFramework.McpGeneric))
+    assert(parse_framework("unknown-agent") == .None)
+
+    assert(parse_overlay("ce-scale") == .Some(OverlayRail.CeScalePqc))
+    assert(parse_overlay("tailscale") == .Some(OverlayRail.TailscaleBridge))
+    assert(parse_overlay("netbird") == .Some(OverlayRail.NetBirdBridge))
+    assert(parse_overlay("https-relay") == .Some(OverlayRail.HttpsRelay))
+    assert(parse_overlay("raw-udp") == .None)
+
+    assert(parse_right("discover") == .Some(AgentRight.Discover))
+    assert(parse_right("read") == .Some(AgentRight.Read))
+    assert(parse_right("invoke") == .Some(AgentRight.Invoke))
+    assert(parse_right("delegate") == .Some(AgentRight.Delegate))
+    assert(parse_right("super-root") == .None)
+}
+
+test "14 scope tier widening across org boundary fails closed" {
+    let st = new_agent_mesh_state()
+    let p0 = enroll_peer(mut st, "owner-root", KEY_ROOT, AgentFramework.Agy, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, NOW_BASE)?
+    let partner = enroll_peer(mut st, "partner-bot", KEY_LEAD, AgentFramework.LangGraph, "partner-org", MeshScope.InvitedPartner, OverlayRail.HttpsRelay, NOW_BASE)?
+    let internal = enroll_peer(mut st, "internal-bot", KEY_SUB1, AgentFramework.ClaudeCode, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, NOW_BASE)?
+
+    let g = issue_root_grant(mut st, p0.peer_id, partner.peer_id, ["ce://agent-mesh"], [AgentRight.Read, AgentRight.Delegate], NOW_BASE + 3600, NOW_BASE)?
+    let widen_tier = try {
+        delegate_grant(mut st, g.grant_id, partner.peer_id, internal.peer_id, ["ce://agent-mesh"], [AgentRight.Read], NOW_BASE + 1800, NOW_BASE + 10)?
+    }
+    if widen_tier is .Err(e) {
+        assert(e == MeshError.EscalationDenied)
+    } else {
+        assert(false)
+    }
+}

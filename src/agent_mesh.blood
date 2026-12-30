@@ -1,0 +1,820 @@
+namespace ce_agent_mesh
+
+pub const AGENT_MESH_VERSION: str = "1.0.0"
+pub const AGENT_MESH_SCHEMA: str = "ce.agent_mesh.state@1"
+pub const AGENT_MESH_STANDARD: str = "TAILSCALE-FOR-AGENTS-1.0"
+pub const AGENT_MESH_PROTOCOL: str = "TRANA-CAP-CONTENT-1.0"
+pub const AGENT_MESH_CELL_ID: str = "cell:ce.agent_mesh@1.0.0"
+pub const APPROVE_URI: str = "ce://approve"
+pub const MAX_DELEGATION_DEPTH: u64 = 5
+pub const MAX_TTL_S: u64 = 31536000
+
+@derive(std.Json, Eq, Copy)
+pub enum MeshError {
+    InvalidInput,
+    InvalidSlug,
+    InvalidPubkey,
+    DuplicatePeer,
+    PeerNotFound,
+    GrantNotFound,
+    MissingGrant,
+    ExpiredGrant,
+    RevokedGrant,
+    EscalationDenied,
+    ScopeDenied,
+    MaxDepthExceeded,
+    RawPortEscapeForbidden,
+    LoopbackForbidden,
+    PasskeyRequiredPay,
+    PasskeyRequiredSignLegal,
+    PasskeyRequiredPermanentDelete,
+    PasskeyRequiredExternalSend,
+    SecretRejected,
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum AgentFramework {
+    Agy,
+    ClaudeCode,
+    Codex,
+    OpenClaw,
+    LangGraph,
+    CrewAi,
+    AutoGen,
+    Pi,
+    OpenCode,
+    OllamaQwen,
+    McpGeneric,
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum OverlayRail {
+    CeScalePqc,
+    TailscaleBridge,
+    NetBirdBridge,
+    HttpsRelay,
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum MeshScope {
+    DevicePrivate,
+    OrgInternal,
+    InvitedPartner,
+    PublicReadOnly,
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum AgentRight {
+    Discover,
+    Read,
+    Invoke,
+    Stream,
+    Delegate,
+    Publish,
+    Admin,
+}
+
+@derive(std.Json)
+pub struct AgentPeer {
+    pub peer_id: str,
+    pub agent_name: str,
+    pub ed25519_pubkey_hex: str,
+    pub framework: AgentFramework,
+    pub org_scope: str,
+    pub scope_tier: MeshScope,
+    pub overlay: OverlayRail,
+    pub enrolled_at_s: u64,
+    pub revoked: bool,
+    pub peer_cid: str,
+}
+
+@derive(std.Json)
+pub struct AgentGrant {
+    pub grant_id: str,
+    pub parent_grant_id: str,
+    pub issuer_peer_id: str,
+    pub subject_peer_id: str,
+    pub allowed_uris: Vec<str>,
+    pub rights: Vec<AgentRight>,
+    pub org_scope: str,
+    pub scope_tier: MeshScope,
+    pub depth: u64,
+    pub issued_at_s: u64,
+    pub expires_at_s: u64,
+    pub revoked: bool,
+    pub grant_cid: str,
+}
+
+@derive(std.Json)
+pub struct CallDecision {
+    pub allowed: bool,
+    pub grant_id: str,
+    pub caller_peer_id: str,
+    pub target_uri: str,
+    pub right: str,
+    pub op_name: str,
+    pub decision_cid: str,
+}
+
+@derive(std.Json)
+pub struct AgentMeshState {
+    pub schema: str,
+    pub standard: str,
+    pub peers: Vec<AgentPeer>,
+    pub grants: Vec<AgentGrant>,
+    pub revoked_peer_ids: Vec<str>,
+    pub revoked_grant_ids: Vec<str>,
+    pub next_seq: u64,
+}
+
+pub fn new_agent_mesh_state() -> AgentMeshState {
+    AgentMeshState {
+        schema: AGENT_MESH_SCHEMA.clone(),
+        standard: AGENT_MESH_STANDARD.clone(),
+        peers: [],
+        grants: [],
+        revoked_peer_ids: [],
+        revoked_grant_ids: [],
+        next_seq: 1,
+    }
+}
+
+pub fn error_name(e: MeshError) -> str {
+    match e {
+        .InvalidInput => "InvalidInput",
+        .InvalidSlug => "InvalidSlug",
+        .InvalidPubkey => "InvalidPubkey",
+        .DuplicatePeer => "DuplicatePeer",
+        .PeerNotFound => "PeerNotFound",
+        .GrantNotFound => "GrantNotFound",
+        .MissingGrant => "MissingGrant",
+        .ExpiredGrant => "ExpiredGrant",
+        .RevokedGrant => "RevokedGrant",
+        .EscalationDenied => "EscalationDenied",
+        .ScopeDenied => "ScopeDenied",
+        .MaxDepthExceeded => "MaxDepthExceeded",
+        .RawPortEscapeForbidden => "RawPortEscapeForbidden",
+        .LoopbackForbidden => "LoopbackForbidden",
+        .PasskeyRequiredPay => "PasskeyRequiredPay",
+        .PasskeyRequiredSignLegal => "PasskeyRequiredSignLegal",
+        .PasskeyRequiredPermanentDelete => "PasskeyRequiredPermanentDelete",
+        .PasskeyRequiredExternalSend => "PasskeyRequiredExternalSend",
+        .SecretRejected => "SecretRejected",
+    }
+}
+
+pub fn framework_name(f: AgentFramework) -> str {
+    match f {
+        .Agy => "agy",
+        .ClaudeCode => "claude-code",
+        .Codex => "codex",
+        .OpenClaw => "openclaw",
+        .LangGraph => "langgraph",
+        .CrewAi => "crewai",
+        .AutoGen => "autogen",
+        .Pi => "pi",
+        .OpenCode => "opencode",
+        .OllamaQwen => "ollama-qwen",
+        .McpGeneric => "mcp",
+    }
+}
+
+pub fn parse_framework(raw: str) -> Option<AgentFramework> {
+    let low = ascii_lower(raw.trim())
+    match low {
+        "agy" => .Some(AgentFramework.Agy),
+        "antigravity" => .Some(AgentFramework.Agy),
+        "claude" => .Some(AgentFramework.ClaudeCode),
+        "claude-code" => .Some(AgentFramework.ClaudeCode),
+        "codex" => .Some(AgentFramework.Codex),
+        "openclaw" => .Some(AgentFramework.OpenClaw),
+        "langgraph" => .Some(AgentFramework.LangGraph),
+        "crewai" => .Some(AgentFramework.CrewAi),
+        "autogen" => .Some(AgentFramework.AutoGen),
+        "pi" => .Some(AgentFramework.Pi),
+        "opencode" => .Some(AgentFramework.OpenCode),
+        "ollama" => .Some(AgentFramework.OllamaQwen),
+        "qwen4" => .Some(AgentFramework.OllamaQwen),
+        "ollama-qwen" => .Some(AgentFramework.OllamaQwen),
+        "mcp" => .Some(AgentFramework.McpGeneric),
+        _ => .None,
+    }
+}
+
+pub fn overlay_name(o: OverlayRail) -> str {
+    match o {
+        .CeScalePqc => "ce-scale-pqc",
+        .TailscaleBridge => "tailscale-bridge",
+        .NetBirdBridge => "netbird-bridge",
+        .HttpsRelay => "https-relay",
+    }
+}
+
+pub fn parse_overlay(raw: str) -> Option<OverlayRail> {
+    let low = ascii_lower(raw.trim())
+    match low {
+        "ce-scale" => .Some(OverlayRail.CeScalePqc),
+        "ce-scale-pqc" => .Some(OverlayRail.CeScalePqc),
+        "tailscale" => .Some(OverlayRail.TailscaleBridge),
+        "tailscale-bridge" => .Some(OverlayRail.TailscaleBridge),
+        "netbird" => .Some(OverlayRail.NetBirdBridge),
+        "netbird-bridge" => .Some(OverlayRail.NetBirdBridge),
+        "https" => .Some(OverlayRail.HttpsRelay),
+        "https-relay" => .Some(OverlayRail.HttpsRelay),
+        _ => .None,
+    }
+}
+
+pub fn right_name(r: AgentRight) -> str {
+    match r {
+        .Discover => "discover",
+        .Read => "read",
+        .Invoke => "invoke",
+        .Stream => "stream",
+        .Delegate => "delegate",
+        .Publish => "publish",
+        .Admin => "admin",
+    }
+}
+
+pub fn parse_right(raw: str) -> Option<AgentRight> {
+    let low = ascii_lower(raw.trim())
+    match low {
+        "discover" => .Some(AgentRight.Discover),
+        "read" => .Some(AgentRight.Read),
+        "invoke" => .Some(AgentRight.Invoke),
+        "stream" => .Some(AgentRight.Stream),
+        "delegate" => .Some(AgentRight.Delegate),
+        "publish" => .Some(AgentRight.Publish),
+        "admin" => .Some(AgentRight.Admin),
+        _ => .None,
+    }
+}
+
+pub fn scope_rank(s: MeshScope) -> u64 {
+    match s {
+        .PublicReadOnly => 0,
+        .InvitedPartner => 1,
+        .OrgInternal => 2,
+        .DevicePrivate => 3,
+    }
+}
+
+pub fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn hex_nibble(n: u8) -> u8 {
+    if n < 10 { 48 + n } else { 87 + n }
+}
+
+pub fn blake3_hex_str(s: str, num_bytes: u64) -> str {
+    let raw = std.bytes.of_str(s)
+    let digest = std.hash.blake3(raw.view_of())
+    let limit = if num_bytes > 32 { 32 } else { num_bytes }
+    let out = std.bytes.Bytes.with_capacity(limit * 2)
+    for i in 0..limit {
+        let b = digest[i]
+        out.push_byte(hex_nibble(b >> 4))
+        out.push_byte(hex_nibble(b & 15))
+    }
+    out.to_str() catch { std.Malformed { .. } => "0000000000000000" }
+}
+
+priv fn is_lower_alpha(b: u8) -> bool {
+    b >= 97 && b <= 122
+}
+
+priv fn is_digit(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+priv fn is_hex_char(b: u8) -> bool {
+    is_digit(b) || (b >= 97 && b <= 102) || (b >= 65 && b <= 70)
+}
+
+priv fn is_slug_body(b: u8) -> bool {
+    is_lower_alpha(b) || is_digit(b) || b == 45
+}
+
+priv fn is_path_char(b: u8) -> bool {
+    is_slug_body(b) || (b >= 65 && b <= 90) || b == 47 || b == 46 || b == 95
+}
+
+pub fn scan_no_secrets(raw: str) fails { MeshError } {
+    let low = ascii_lower(raw)
+    if raw.contains("-----BEGIN ") || raw.contains("AGE-SECRET-KEY-") {
+        fail .SecretRejected
+    }
+    if raw.contains("sk-proj-") || raw.contains("sk-ant-") || raw.contains("sk-live-") {
+        fail .SecretRejected
+    }
+    if raw.contains("ghp_") || raw.contains("github_pat_") || raw.contains("AKIA") {
+        fail .SecretRejected
+    }
+    if raw.contains("xoxb-") || raw.contains("xoxp-") || low.contains("bearer ") {
+        fail .SecretRejected
+    }
+    if low.contains("api_key=") || low.contains("password=") || low.contains("private_key=") {
+        fail .SecretRejected
+    }
+}
+
+pub fn validate_slug(raw: str) -> str fails { MeshError } {
+    let s = raw.trim()
+    scan_no_secrets(s)?
+    let n = s.len()
+    if n < 3 || n > 40 {
+        fail .InvalidSlug
+    }
+    if !is_lower_alpha(s.byte(0)) {
+        fail .InvalidSlug
+    }
+    if s.byte(n - 1) == 45 {
+        fail .InvalidSlug
+    }
+    let prev_dash = false
+    for i in 0..n {
+        let b = s.byte(i)
+        if !is_slug_body(b) {
+            fail .InvalidSlug
+        }
+        if b == 45 && prev_dash {
+            fail .InvalidSlug
+        }
+        prev_dash = b == 45
+    }
+    s
+}
+
+pub fn validate_ed25519_pubkey(raw: str) -> str fails { MeshError } {
+    let s = raw.trim()
+    scan_no_secrets(s)?
+    if s.len() != 64 {
+        fail .InvalidPubkey
+    }
+    let all_zero = true
+    for i in 0..64 {
+        let b = s.byte(i)
+        if !is_hex_char(b) {
+            fail .InvalidPubkey
+        }
+        if b != 48 {
+            all_zero = false
+        }
+    }
+    if all_zero {
+        fail .InvalidPubkey
+    }
+    ascii_lower(s)
+}
+
+pub fn validate_ce_uri(raw: str) -> str fails { MeshError } {
+    let s = raw.trim()
+    scan_no_secrets(s)?
+    let low = ascii_lower(s)
+    if low.contains("127.0.0.1") || low.contains("localhost") || low.contains("::1") || low.contains("0.0.0.0") || low.contains(":7780") {
+        fail .LoopbackForbidden
+    }
+    if low.starts_with("tcp://") || low.starts_with("udp://") || low.starts_with("ssh://") || low.starts_with("http://") || low.starts_with("https://") || low.starts_with("ws://") || low.starts_with("wss://") || low.starts_with("postgres://") || low.starts_with("redis://") {
+        fail .RawPortEscapeForbidden
+    }
+    if !s.starts_with("ce://") {
+        if s.contains(":") {
+            fail .RawPortEscapeForbidden
+        }
+        fail .InvalidSlug
+    }
+    let rest = s[5..s.len()].clone()
+    if rest.is_empty() || rest.contains("..") || rest.contains("?") || rest.contains("#") || rest.contains("@") || rest.contains(":") {
+        if rest.contains(":") {
+            fail .RawPortEscapeForbidden
+        }
+        fail .InvalidSlug
+    }
+    let parts = rest.split("/")
+    let slug = validate_slug(parts[0])?
+    if slug == "localhost" {
+        fail .LoopbackForbidden
+    }
+    for i in 1..parts.len() {
+        let seg = parts[i]
+        if seg.is_empty() {
+            fail .InvalidSlug
+        }
+        for j in 0..seg.len() {
+            if !is_path_char(seg.byte(j)) {
+                fail .InvalidSlug
+            }
+        }
+    }
+    s
+}
+
+pub fn enforce_passkey_firewall(op_name: str) fails { MeshError } {
+    let low = ascii_lower(op_name.trim())
+    if low.is_empty() {
+        return
+    }
+    if low == "pay" || low.starts_with("pay:") || low.starts_with("pay.") || low.contains("payout") || low.contains("wire_transfer") || low.contains("escrow_release") || low.contains("bank_transfer") {
+        fail .PasskeyRequiredPay
+    }
+    if low == "signlegal" || low == "sign_legal" || low.starts_with("legal:") || low.contains("contract_sign") || low.contains("tax_file") || low.contains("sru_submit") || low.contains("moms_submit") {
+        fail .PasskeyRequiredSignLegal
+    }
+    if low == "permanentdelete" || low == "permanent_delete" || low.starts_with("delete:permanent") || low.contains("wipe_db") || low.contains("rm_repo") || low.contains("drop_database") || low.contains("purge_backup") {
+        fail .PasskeyRequiredPermanentDelete
+    }
+    if low == "externalsend" || low == "external_send" || low.starts_with("external:") || low.contains("send_email") || low.contains("social_publish") || low.contains("webhook_emit") || low.contains("client_reply_send") {
+        fail .PasskeyRequiredExternalSend
+    }
+}
+
+priv fn find_peer_index(st: AgentMeshState, peer_id: str) -> Option<u64> {
+    for i in 0..st.peers.len() {
+        if st.peers[i].peer_id == peer_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn find_grant_index(st: AgentMeshState, grant_id: str) -> Option<u64> {
+    for i in 0..st.grants.len() {
+        if st.grants[i].grant_id == grant_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn str_vec_contains(xs: Vec<str>, needle: str) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == needle {
+            return true
+        }
+    }
+    false
+}
+
+priv fn right_vec_contains(xs: Vec<AgentRight>, needle: AgentRight) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == needle {
+            return true
+        }
+    }
+    false
+}
+
+priv fn uri_covered_by(parent_uri: str, child_uri: str) -> bool {
+    if parent_uri == child_uri {
+        return true
+    }
+    let prefix = "${parent_uri}/"
+    child_uri.starts_with(prefix)
+}
+
+priv fn uri_allowed_by_list(allowed: Vec<str>, target: str) -> bool {
+    for i in 0..allowed.len() {
+        if uri_covered_by(allowed[i], target) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn peer_is_revoked(st: AgentMeshState, peer_id: str) -> bool {
+    if str_vec_contains(st.revoked_peer_ids, peer_id) {
+        return true
+    }
+    let idx_opt = find_peer_index(st, peer_id)
+    if idx_opt is .Some(idx) {
+        return st.peers[idx].revoked
+    }
+    true
+}
+
+priv fn grant_chain_revoked(st: AgentMeshState, grant_id: str) -> bool {
+    let cur = grant_id.clone()
+    let hops: u64 = 0
+    while hops <= MAX_DELEGATION_DEPTH + 1 {
+        if str_vec_contains(st.revoked_grant_ids, cur) {
+            return true
+        }
+        let gidx_opt = find_grant_index(st, cur)
+        let .Some(gidx) = gidx_opt else { return true }
+        let g = st.grants[gidx]
+        if g.revoked {
+            return true
+        }
+        if peer_is_revoked(st, g.issuer_peer_id) || peer_is_revoked(st, g.subject_peer_id) {
+            return true
+        }
+        if g.parent_grant_id == "root" {
+            return false
+        }
+        cur = g.parent_grant_id.clone()
+        hops += 1
+    }
+    true
+}
+
+pub fn enroll_peer(
+    mut st: AgentMeshState,
+    agent_name: str,
+    ed25519_pubkey_hex: str,
+    framework: AgentFramework,
+    org_slug: str,
+    scope_tier: MeshScope,
+    overlay: OverlayRail,
+    now_s: u64,
+) -> AgentPeer fails { MeshError } {
+    let clean_agent = validate_slug(agent_name)?
+    let clean_key = validate_ed25519_pubkey(ed25519_pubkey_hex)?
+    let clean_org = validate_slug(org_slug)?
+    if now_s == 0 {
+        fail .InvalidInput
+    }
+    let org_scope = "org:$clean_org"
+    let id_hex = blake3_hex_str("ce-agent-peer-v1|$clean_agent|$clean_key|$org_scope", 8)
+    let peer_id = "peer:$clean_agent:$id_hex"
+    if find_peer_index(st, peer_id).is_some() {
+        fail .DuplicatePeer
+    }
+    for i in 0..st.peers.len() {
+        if st.peers[i].ed25519_pubkey_hex == clean_key && st.peers[i].org_scope == org_scope {
+            fail .DuplicatePeer
+        }
+    }
+    let fw = framework_name(framework)
+    let ov = overlay_name(overlay)
+    let cid_hex = blake3_hex_str("ce-agent-peer-cid|$peer_id|$clean_key|$fw|$org_scope|$ov|$now_s", 16)
+    let peer = AgentPeer {
+        peer_id: peer_id.clone(),
+        agent_name: clean_agent,
+        ed25519_pubkey_hex: clean_key,
+        framework: framework,
+        org_scope: org_scope,
+        scope_tier: scope_tier,
+        overlay: overlay,
+        enrolled_at_s: now_s,
+        revoked: false,
+        peer_cid: "cid:agent-peer-$cid_hex",
+    }
+    st.peers.push(peer.clone())
+    peer
+}
+
+pub fn issue_root_grant(
+    mut st: AgentMeshState,
+    issuer_peer_id: str,
+    subject_peer_id: str,
+    allowed_uris: Vec<str>,
+    rights: Vec<AgentRight>,
+    expires_at_s: u64,
+    now_s: u64,
+) -> AgentGrant fails { MeshError } {
+    if allowed_uris.is_empty() || rights.is_empty() || now_s == 0 {
+        fail .InvalidInput
+    }
+    if expires_at_s <= now_s || expires_at_s - now_s > MAX_TTL_S {
+        fail .InvalidInput
+    }
+    let .Some(iidx) = find_peer_index(st, issuer_peer_id) else { fail .PeerNotFound }
+    let .Some(sidx) = find_peer_index(st, subject_peer_id) else { fail .PeerNotFound }
+    if peer_is_revoked(st, issuer_peer_id) || peer_is_revoked(st, subject_peer_id) {
+        fail .RevokedGrant
+    }
+    let clean_uris: Vec<str> = []
+    for i in 0..allowed_uris.len() {
+        let u = validate_ce_uri(allowed_uris[i])?
+        if !str_vec_contains(clean_uris, u) {
+            clean_uris.push(u)
+        }
+    }
+    let clean_rights: Vec<AgentRight> = []
+    let right_names: Vec<str> = []
+    for i in 0..rights.len() {
+        let r = rights[i]
+        if !right_vec_contains(clean_rights, r) {
+            clean_rights.push(r)
+            right_names.push(right_name(r))
+        }
+    }
+    let seq = st.next_seq
+    st.next_seq += 1
+    let uris_joined = std.text.join(clean_uris, ",")
+    let rights_joined = std.text.join(right_names, ",")
+    let org_scope = st.peers[iidx].org_scope.clone()
+    let scope_tier = st.peers[sidx].scope_tier
+    let id_hex = blake3_hex_str("ce-agent-grant-id|$seq|$issuer_peer_id|$subject_peer_id|$now_s|root", 8)
+    let grant_id = "ag:$seq:$id_hex"
+    let cid_hex = blake3_hex_str("ce-agent-grant-cid|$grant_id|root|0|$issuer_peer_id|$subject_peer_id|$uris_joined|$rights_joined|$expires_at_s", 16)
+    let grant = AgentGrant {
+        grant_id: grant_id,
+        parent_grant_id: "root",
+        issuer_peer_id: issuer_peer_id.clone(),
+        subject_peer_id: subject_peer_id.clone(),
+        allowed_uris: clean_uris,
+        rights: clean_rights,
+        org_scope: org_scope,
+        scope_tier: scope_tier,
+        depth: 0,
+        issued_at_s: now_s,
+        expires_at_s: expires_at_s,
+        revoked: false,
+        grant_cid: "cid:agent-grant-$cid_hex",
+    }
+    st.grants.push(grant.clone())
+    grant
+}
+
+pub fn delegate_grant(
+    mut st: AgentMeshState,
+    parent_grant_id: str,
+    caller_peer_id: str,
+    child_peer_id: str,
+    child_uris: Vec<str>,
+    child_rights: Vec<AgentRight>,
+    child_expires_at_s: u64,
+    now_s: u64,
+) -> AgentGrant fails { MeshError } {
+    if child_uris.is_empty() || child_rights.is_empty() || now_s == 0 {
+        fail .InvalidInput
+    }
+    let .Some(pidx) = find_grant_index(st, parent_grant_id) else { fail .GrantNotFound }
+    let .Some(cidx) = find_peer_index(st, child_peer_id) else { fail .PeerNotFound }
+    let parent = st.grants[pidx].clone()
+    if parent.subject_peer_id != caller_peer_id {
+        fail .EscalationDenied
+    }
+    if grant_chain_revoked(st, parent.grant_id) || peer_is_revoked(st, child_peer_id) {
+        fail .RevokedGrant
+    }
+    if now_s >= parent.expires_at_s {
+        fail .ExpiredGrant
+    }
+    if !right_vec_contains(parent.rights, AgentRight.Delegate) && !right_vec_contains(parent.rights, AgentRight.Admin) {
+        fail .EscalationDenied
+    }
+    let next_depth = parent.depth + 1
+    if next_depth > MAX_DELEGATION_DEPTH {
+        fail .MaxDepthExceeded
+    }
+    if child_expires_at_s <= now_s || child_expires_at_s > parent.expires_at_s {
+        fail .EscalationDenied
+    }
+    if scope_rank(st.peers[cidx].scope_tier) > scope_rank(parent.scope_tier) {
+        fail .EscalationDenied
+    }
+    let clean_uris: Vec<str> = []
+    for i in 0..child_uris.len() {
+        let u = validate_ce_uri(child_uris[i])?
+        if !uri_allowed_by_list(parent.allowed_uris, u) {
+            fail .EscalationDenied
+        }
+        if !str_vec_contains(clean_uris, u) {
+            clean_uris.push(u)
+        }
+    }
+    let clean_rights: Vec<AgentRight> = []
+    let right_names: Vec<str> = []
+    for i in 0..child_rights.len() {
+        let r = child_rights[i]
+        if !right_vec_contains(parent.rights, r) {
+            fail .EscalationDenied
+        }
+        if !right_vec_contains(clean_rights, r) {
+            clean_rights.push(r)
+            right_names.push(right_name(r))
+        }
+    }
+    let seq = st.next_seq
+    st.next_seq += 1
+    let uris_joined = std.text.join(clean_uris, ",")
+    let rights_joined = std.text.join(right_names, ",")
+    let id_hex = blake3_hex_str("ce-agent-grant-id|$seq|$caller_peer_id|$child_peer_id|$now_s|${parent.grant_id}", 8)
+    let grant_id = "ag:$seq:$id_hex"
+    let cid_hex = blake3_hex_str("ce-agent-grant-cid|$grant_id|${parent.grant_id}|$next_depth|$caller_peer_id|$child_peer_id|$uris_joined|$rights_joined|$child_expires_at_s", 16)
+    let child_scope = st.peers[cidx].scope_tier
+    let grant = AgentGrant {
+        grant_id: grant_id,
+        parent_grant_id: parent.grant_id,
+        issuer_peer_id: caller_peer_id.clone(),
+        subject_peer_id: child_peer_id.clone(),
+        allowed_uris: clean_uris,
+        rights: clean_rights,
+        org_scope: parent.org_scope,
+        scope_tier: child_scope,
+        depth: next_depth,
+        issued_at_s: now_s,
+        expires_at_s: child_expires_at_s,
+        revoked: false,
+        grant_cid: "cid:agent-grant-$cid_hex",
+    }
+    st.grants.push(grant.clone())
+    grant
+}
+
+pub fn revoke_grant_cascade(mut st: AgentMeshState, target_grant_id: str) -> u64 fails { MeshError } {
+    if find_grant_index(st, target_grant_id).is_none() {
+        fail .GrantNotFound
+    }
+    let queue: Vec<str> = [target_grant_id.clone()]
+    let head: u64 = 0
+    let count: u64 = 0
+    while head < queue.len() {
+        let cur = queue[head].clone()
+        head += 1
+        let idx_opt = find_grant_index(st, cur)
+        if idx_opt is .Some(idx) {
+            if !st.grants[idx].revoked {
+                st.grants[idx].revoked = true
+                count += 1
+            }
+            if !str_vec_contains(st.revoked_grant_ids, cur) {
+                st.revoked_grant_ids.push(cur.clone())
+            }
+        }
+        for i in 0..st.grants.len() {
+            if st.grants[i].parent_grant_id == cur && !str_vec_contains(queue, st.grants[i].grant_id) {
+                queue.push(st.grants[i].grant_id.clone())
+            }
+        }
+    }
+    count
+}
+
+pub fn revoke_peer_cascade(mut st: AgentMeshState, target_peer_id: str) -> u64 fails { MeshError } {
+    let .Some(pidx) = find_peer_index(st, target_peer_id) else { fail .PeerNotFound }
+    st.peers[pidx].revoked = true
+    if !str_vec_contains(st.revoked_peer_ids, target_peer_id) {
+        st.revoked_peer_ids.push(target_peer_id.clone())
+    }
+    let roots: Vec<str> = []
+    for i in 0..st.grants.len() {
+        if st.grants[i].issuer_peer_id == target_peer_id || st.grants[i].subject_peer_id == target_peer_id {
+            roots.push(st.grants[i].grant_id.clone())
+        }
+    }
+    let total_revoked: u64 = 0
+    for i in 0..roots.len() {
+        let n = revoke_grant_cascade(mut st, roots[i])?
+        total_revoked += n
+    }
+    total_revoked
+}
+
+pub fn authorize_call(
+    st: AgentMeshState,
+    grant_id: str,
+    caller_peer_id: str,
+    target_uri: str,
+    required_right: AgentRight,
+    op_name: str,
+    now_s: u64,
+) -> CallDecision fails { MeshError } {
+    enforce_passkey_firewall(op_name)?
+    let clean_uri = validate_ce_uri(target_uri)?
+    if grant_id.trim().is_empty() {
+        fail .MissingGrant
+    }
+    let .Some(gidx) = find_grant_index(st, grant_id) else { fail .MissingGrant }
+    let g = st.grants[gidx]
+    if g.subject_peer_id != caller_peer_id {
+        fail .ScopeDenied
+    }
+    if grant_chain_revoked(st, g.grant_id) {
+        fail .RevokedGrant
+    }
+    if now_s == 0 || now_s >= g.expires_at_s {
+        fail .ExpiredGrant
+    }
+    if !uri_allowed_by_list(g.allowed_uris, clean_uri) {
+        fail .ScopeDenied
+    }
+    if !right_vec_contains(g.rights, required_right) && !right_vec_contains(g.rights, AgentRight.Admin) {
+        fail .EscalationDenied
+    }
+    let rname = right_name(required_right)
+    let clean_op = if op_name.trim().is_empty() { "cap.call" } else { op_name.trim() }
+    let dhex = blake3_hex_str("ce-agent-decision|${g.grant_id}|$caller_peer_id|$clean_uri|$rname|$clean_op|$now_s", 16)
+    CallDecision {
+        allowed: true,
+        grant_id: g.grant_id.clone(),
+        caller_peer_id: caller_peer_id.clone(),
+        target_uri: clean_uri,
+        right: rname,
+        op_name: clean_op,
+        decision_cid: "cid:agent-decision-$dhex",
+    }
+}

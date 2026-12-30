@@ -1,0 +1,271 @@
+namespace ce_agent_mesh
+
+@derive(std.Json)
+priv struct HealthResp {
+    pub ok: bool,
+    pub cell: str,
+    pub version: str,
+    pub standard: str,
+    pub protocol: str,
+    pub ce_uri: str,
+    pub approve_uri: str,
+    pub max_delegation_depth: u64,
+    pub passkey_locks: Vec<str>,
+}
+
+@derive(std.Json)
+priv struct SelfCheckResp {
+    pub ok: bool,
+    pub cell: str,
+    pub standard: str,
+    pub peer_id: str,
+    pub child_peer_id: str,
+    pub root_grant_id: str,
+    pub child_grant_id: str,
+    pub decision_cid: str,
+    pub escalation_blocked: str,
+    pub raw_port_blocked: str,
+    pub loopback_blocked: str,
+    pub passkey_pay_blocked: str,
+    pub passkey_external_send_blocked: str,
+    pub cascade_revoked_count: u64,
+    pub post_revoke_blocked: str,
+    pub peer_revoked_count: u64,
+    pub post_peer_revoke_blocked: str,
+}
+
+@derive(std.Json)
+priv struct VerifyJoinResp {
+    pub ok: bool,
+    pub cell: str,
+    pub peer_id: str,
+    pub framework: str,
+    pub overlay: str,
+    pub grant_id: str,
+    pub allowed_call_cid: str,
+    pub denied_raw_port: str,
+    pub denied_passkey_lock: str,
+    pub denied_escalation: str,
+    pub approve_uri: str,
+}
+
+@derive(std.Json)
+priv struct ErrResp {
+    pub ok: bool,
+    pub error: str,
+    pub detail: str,
+}
+
+priv fn emit(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(s) catch {
+        std.sys.IoError { .. } => std.sys.Stdio.eprintln("ce-agent-mesh-core: stdout write error")
+    }
+}
+
+priv fn fail_json(code: str, detail: str) -> u8 needs { std.sys.Stdio } {
+    let body = ErrResp { ok: false, error: code.clone(), detail: detail.clone() }
+    emit("${std.json.encode(body)}\n")
+    1
+}
+
+priv fn flag_val(args: Vec<str>, name: str, fallback: str) -> str {
+    let i: u64 = 1
+    while i + 1 < args.len() {
+        if args[i] == name {
+            return args[i + 1].clone()
+        }
+        i += 1
+    }
+    fallback.clone()
+}
+
+priv fn cmd_health() -> u8 needs { std.sys.Stdio } {
+    let resp = HealthResp {
+        ok: true,
+        cell: AGENT_MESH_CELL_ID.clone(),
+        version: AGENT_MESH_VERSION.clone(),
+        standard: AGENT_MESH_STANDARD.clone(),
+        protocol: AGENT_MESH_PROTOCOL.clone(),
+        ce_uri: "ce://agent-mesh",
+        approve_uri: APPROVE_URI.clone(),
+        max_delegation_depth: MAX_DELEGATION_DEPTH,
+        passkey_locks: ["Pay", "SignLegal", "PermanentDelete", "ExternalSend"],
+    }
+    emit("${std.json.encode(resp)}\n")
+    0
+}
+
+priv fn cmd_self_check() -> u8 needs { std.sys.Stdio } {
+    let now_s: u64 = 1798590000
+    let st = new_agent_mesh_state()
+    let k0 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let k1 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    let k2 = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    let k3 = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    let p0 = enroll_peer(mut st, "mesh-owner", k0, AgentFramework.Agy, "ce-net", MeshScope.DevicePrivate, OverlayRail.CeScalePqc, now_s) catch {
+        e => return fail_json(error_name(e), "owner enroll failed")
+    }
+    let p1 = enroll_peer(mut st, "lead-claude", k1, AgentFramework.ClaudeCode, "ce-net", MeshScope.OrgInternal, OverlayRail.CeScalePqc, now_s) catch {
+        e => return fail_json(error_name(e), "lead enroll failed")
+    }
+    let p2 = enroll_peer(mut st, "sub-codex", k2, AgentFramework.Codex, "ce-net", MeshScope.OrgInternal, OverlayRail.TailscaleBridge, now_s) catch {
+        e => return fail_json(error_name(e), "child enroll failed")
+    }
+    let p3 = enroll_peer(mut st, "peer-openclaw", k3, AgentFramework.OpenClaw, "ce-net", MeshScope.OrgInternal, OverlayRail.HttpsRelay, now_s) catch {
+        e => return fail_json(error_name(e), "peer3 enroll failed")
+    }
+    let g0 = issue_root_grant(mut st, p0.peer_id, p1.peer_id, ["ce://agent-mesh", "ce://brand"], [AgentRight.Discover, AgentRight.Read, AgentRight.Invoke, AgentRight.Delegate], now_s + 86400, now_s) catch {
+        e => return fail_json(error_name(e), "root grant failed")
+    }
+    let g1 = delegate_grant(mut st, g0.grant_id, p1.peer_id, p2.peer_id, ["ce://agent-mesh"], [AgentRight.Read], now_s + 3600, now_s + 1) catch {
+        e => return fail_json(error_name(e), "delegate grant failed")
+    }
+    let g3 = issue_root_grant(mut st, p0.peer_id, p3.peer_id, ["ce://agent-mesh"], [AgentRight.Read], now_s + 3600, now_s + 2) catch {
+        e => return fail_json(error_name(e), "peer3 grant failed")
+    }
+    let dec = authorize_call(st, g1.grant_id, p2.peer_id, "ce://agent-mesh/topology", AgentRight.Read, "mesh.inspect", now_s + 10) catch {
+        e => return fail_json(error_name(e), "authorized call failed")
+    }
+    let esc_err = match (try { delegate_grant(mut st, g0.grant_id, p1.peer_id, p2.peer_id, ["ce://agent-mesh"], [AgentRight.Admin], now_s + 3600, now_s + 12)? }) {
+        .Err(e) => error_name(e),
+        .Ok(_) => "UNEXPECTED_ALLOW",
+    }
+    let raw_err = match (try { authorize_call(st, g1.grant_id, p2.peer_id, "tcp://10.0.0.9:5432", AgentRight.Read, "db.raw", now_s + 12)? }) {
+        .Err(e) => error_name(e),
+        .Ok(_) => "UNEXPECTED_ALLOW",
+    }
+    let loop_err = match (try { authorize_call(st, g1.grant_id, p2.peer_id, "http://127.0.0.1:7780/ce/agent-mesh", AgentRight.Read, "loop.raw", now_s + 12)? }) {
+        .Err(e) => error_name(e),
+        .Ok(_) => "UNEXPECTED_ALLOW",
+    }
+    let pay_err = match (try { authorize_call(st, g0.grant_id, p1.peer_id, "ce://agent-mesh", AgentRight.Invoke, "payout", now_s + 12)? }) {
+        .Err(e) => error_name(e),
+        .Ok(_) => "UNEXPECTED_ALLOW",
+    }
+    let ext_err = match (try { authorize_call(st, g0.grant_id, p1.peer_id, "ce://agent-mesh", AgentRight.Invoke, "external_send", now_s + 12)? }) {
+        .Err(e) => error_name(e),
+        .Ok(_) => "UNEXPECTED_ALLOW",
+    }
+    let rev_n = revoke_grant_cascade(mut st, g0.grant_id) catch {
+        e => return fail_json(error_name(e), "revoke cascade failed")
+    }
+    let post_rev = match (try { authorize_call(st, g1.grant_id, p2.peer_id, "ce://agent-mesh", AgentRight.Read, "mesh.inspect", now_s + 15)? }) {
+        .Err(e) => error_name(e),
+        .Ok(_) => "UNEXPECTED_ALLOW",
+    }
+    let peer_rev_n = revoke_peer_cascade(mut st, p3.peer_id) catch {
+        e => return fail_json(error_name(e), "peer revoke cascade failed")
+    }
+    let post_peer_rev = match (try { authorize_call(st, g3.grant_id, p3.peer_id, "ce://agent-mesh", AgentRight.Read, "mesh.inspect", now_s + 16)? }) {
+        .Err(e) => error_name(e),
+        .Ok(_) => "UNEXPECTED_ALLOW",
+    }
+    let resp = SelfCheckResp {
+        ok: true,
+        cell: AGENT_MESH_CELL_ID.clone(),
+        standard: AGENT_MESH_STANDARD.clone(),
+        peer_id: p1.peer_id,
+        child_peer_id: p2.peer_id,
+        root_grant_id: g0.grant_id,
+        child_grant_id: g1.grant_id,
+        decision_cid: dec.decision_cid,
+        escalation_blocked: esc_err,
+        raw_port_blocked: raw_err,
+        loopback_blocked: loop_err,
+        passkey_pay_blocked: pay_err,
+        passkey_external_send_blocked: ext_err,
+        cascade_revoked_count: rev_n,
+        post_revoke_blocked: post_rev,
+        peer_revoked_count: peer_rev_n,
+        post_peer_revoke_blocked: post_peer_rev,
+    }
+    emit("${std.json.encode(resp)}\n")
+    0
+}
+
+priv fn cmd_verify_join(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
+    let agent = flag_val(args, "--agent", "agent-peer")
+    let pubkey = flag_val(args, "--pubkey", "")
+    let fw_raw = flag_val(args, "--framework", "mcp")
+    let org = flag_val(args, "--org", "personal-mesh")
+    let ov_raw = flag_val(args, "--overlay", "ce-scale")
+    let cap_uri = flag_val(args, "--cap", "ce://agent-mesh")
+    let rights_raw = flag_val(args, "--rights", "Discover,Read,Invoke")
+
+    let .Some(fw) = parse_framework(fw_raw) else { return fail_json("InvalidInput", "unknown framework") }
+    let .Some(ov) = parse_overlay(ov_raw) else { return fail_json("InvalidInput", "unknown overlay") }
+    let parts = rights_raw.split(",")
+    let parsed_rights: Vec<AgentRight> = []
+    for i in 0..parts.len() {
+        let item = parts[i].trim()
+        if !item.is_empty() {
+            let .Some(r) = parse_right(item) else { return fail_json("InvalidInput", "unknown right") }
+            if r == AgentRight.Admin {
+                return fail_json("EscalationDenied", "self-join cannot request Admin")
+            }
+            parsed_rights.push(r)
+        }
+    }
+    if parsed_rights.is_empty() {
+        return fail_json("InvalidInput", "rights list empty")
+    }
+
+    let now_s: u64 = 1798590000
+    let st = new_agent_mesh_state()
+    let owner_key = "1111111111111111111111111111111111111111111111111111111111111111"
+    let owner = enroll_peer(mut st, "mesh-owner", owner_key, AgentFramework.Agy, org, MeshScope.DevicePrivate, OverlayRail.CeScalePqc, now_s) catch {
+        e => return fail_json(error_name(e), "owner enroll failed")
+    }
+    let peer = enroll_peer(mut st, agent, pubkey, fw, org, MeshScope.OrgInternal, ov, now_s) catch {
+        e => return fail_json(error_name(e), "agent enroll failed")
+    }
+    let grant = issue_root_grant(mut st, owner.peer_id, peer.peer_id, [cap_uri.clone()], parsed_rights, now_s + 86400, now_s) catch {
+        e => return fail_json(error_name(e), "grant failed")
+    }
+    let ok_dec = authorize_call(st, grant.grant_id, peer.peer_id, cap_uri, AgentRight.Read, "mesh.verify", now_s + 5) catch {
+        e => return fail_json(error_name(e), "positive check failed")
+    }
+    let raw_err = match (try { authorize_call(st, grant.grant_id, peer.peer_id, "tcp://10.0.0.5:5432", AgentRight.Invoke, "raw.tcp", now_s + 5)? }) {
+        .Err(e) => error_name(e),
+        .Ok(_) => "UNEXPECTED_ALLOW",
+    }
+    let pk_err = match (try { authorize_call(st, grant.grant_id, peer.peer_id, cap_uri, AgentRight.Invoke, "external_send", now_s + 5)? }) {
+        .Err(e) => error_name(e),
+        .Ok(_) => "UNEXPECTED_ALLOW",
+    }
+    let esc_err = match (try { authorize_call(st, grant.grant_id, peer.peer_id, cap_uri, AgentRight.Admin, "mesh.admin", now_s + 5)? }) {
+        .Err(e) => error_name(e),
+        .Ok(_) => "UNEXPECTED_ALLOW",
+    }
+    let resp = VerifyJoinResp {
+        ok: true,
+        cell: AGENT_MESH_CELL_ID.clone(),
+        peer_id: peer.peer_id,
+        framework: framework_name(fw),
+        overlay: overlay_name(ov),
+        grant_id: grant.grant_id,
+        allowed_call_cid: ok_dec.decision_cid,
+        denied_raw_port: raw_err,
+        denied_passkey_lock: pk_err,
+        denied_escalation: esc_err,
+        approve_uri: APPROVE_URI.clone(),
+    }
+    emit("${std.json.encode(resp)}\n")
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() {
+            return cmd_health()
+        }
+        let cmd = args[0].clone()
+        match cmd {
+            "health" => cmd_health(),
+            "self-check" => cmd_self_check(),
+            "verify-join" => cmd_verify_join(args),
+            _ => fail_json("InvalidInput", "usage: ce-agent-mesh-core <health|self-check|verify-join>"),
+        }
+    }
+}

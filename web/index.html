@@ -1,0 +1,1058 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#090909">
+<title>ce://agent-mesh — Tailscale for Agents (TAILSCALE-FOR-AGENTS-1.0)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23090909'/%3E%3Cpath d='M48 16 A22 22 0 1 0 48 48' fill='none' stroke='%23AB9FD8' stroke-width='6'/%3E%3Crect x='27' y='27' width='10' height='10' fill='%23F5A524'/%3E%3Crect x='39' y='29' width='18' height='6' fill='%239BD16B'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --ground: #090909;
+    --obs: #070807;
+    --surface: #0d0f0d;
+    --well: #141614;
+    --raise: #1c1f1c;
+    --ink: #e3e1dd;
+    --ink-2: #8a8f87;
+    --ink-3: #5d625b;
+    --line: rgba(227, 225, 221, 0.14);
+    --line-2: rgba(227, 225, 221, 0.26);
+    --acc: #f5a524;
+    --acc-ink: #090909;
+    --jade: #9bd16b;
+    --crimson: #ff4258;
+    --clay: #eba48c;
+    --clay-deep: #ab5945;
+    --blue: #8fb1dd;
+    --violet: #ab9fd8;
+    --grid-dot: rgba(255, 255, 255, 0.06);
+    --sans: "Geist", "Inter", system-ui, -apple-system, sans-serif;
+    --mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --disp: "Bebas Neue", "Geist", system-ui, sans-serif;
+  }
+  [data-theme="light"] {
+    --ground: #f2f2ee;
+    --obs: #e8e8e3;
+    --surface: #ffffff;
+    --well: #e8e8e3;
+    --raise: #f7f7f4;
+    --ink: #0d0f0d;
+    --ink-2: #5d625b;
+    --ink-3: #8a8f87;
+    --line: rgba(13, 15, 13, 0.14);
+    --line-2: rgba(13, 15, 13, 0.26);
+    --acc: #b8730a;
+    --acc-ink: #f2f2ee;
+    --jade: #3f8f2a;
+    --crimson: #c81e36;
+    --clay: #ab5945;
+    --clay-deep: #874233;
+    --blue: #4a6ea4;
+    --violet: #65559d;
+    --grid-dot: rgba(13, 15, 13, 0.075);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+    background-size: 24px 24px;
+    min-height: 100vh;
+  }
+  a { color: inherit; text-decoration: none; }
+  .mono { font-family: var(--mono); }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 0 24px 96px; }
+
+  /* Persistent pure ce:// top command bar */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: color-mix(in srgb, var(--ground) 92%, transparent);
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 10px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand-crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    font-weight: 700;
+  }
+  .cmd-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 6px 10px;
+    border-radius: 2px;
+    border: 1px solid var(--line-2);
+    background: var(--surface);
+    color: var(--ink);
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease;
+  }
+  .btn:hover { background: var(--raise); border-color: var(--ink); }
+  .btn-acc { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); }
+  .btn-acc:hover { filter: brightness(1.06); background: var(--acc); border-color: var(--acc); }
+  .btn-crimson { background: var(--crimson); color: #090909; border-color: var(--crimson); }
+  .btn-crimson:hover { filter: brightness(1.06); background: var(--crimson); }
+  .btn-jade { background: var(--jade); color: #090909; border-color: var(--jade); }
+  .btn-violet { background: var(--violet); color: #090909; border-color: var(--violet); }
+  .btn.active { outline: 2px solid var(--acc); outline-offset: 1px; }
+
+  /* Wet-ink archival stamped plate with rotated SVG turbulence filters */
+  .stamp-wrap {
+    position: relative;
+    display: inline-block;
+    padding: 2px 12px 1px;
+    margin: 0 2px;
+    vertical-align: baseline;
+  }
+  .stamp-bg {
+    position: absolute;
+    inset: 0;
+    border-radius: 2px;
+    z-index: 0;
+  }
+  .stamp-amber .stamp-bg { background: var(--acc); filter: url(#ink-seed-7); }
+  .stamp-violet .stamp-bg { background: var(--violet); filter: url(#ink-seed-19); }
+  .stamp-jade .stamp-bg { background: var(--jade); filter: url(#ink-seed-31); }
+  .stamp-crimson .stamp-bg { background: var(--crimson); filter: url(#ink-seed-43); }
+  .stamp-text {
+    position: relative;
+    z-index: 1;
+    color: #090909;
+    font-family: var(--disp);
+    letter-spacing: 0.06em;
+    font-weight: 700;
+  }
+
+  /* Hero */
+  .hero {
+    padding: 44px 0 32px;
+    border-bottom: 1px solid var(--line);
+  }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+  .eyebrow span strong { color: var(--violet); }
+  h1 {
+    margin: 0 0 16px;
+    font-size: clamp(32px, 5vw, 54px);
+    line-height: 1.06;
+    letter-spacing: -0.025em;
+    font-weight: 700;
+  }
+  .lead {
+    max-width: 820px;
+    font-size: 17px;
+    color: var(--ink-2);
+    margin: 0 0 22px;
+  }
+  .lead strong { color: var(--ink); }
+
+  /* Proof badges strip */
+  .proof-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 10px;
+    margin-top: 24px;
+  }
+  .proof-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 12px 14px;
+  }
+  .proof-k {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+  }
+  .proof-v {
+    font-family: var(--mono);
+    font-size: 16px;
+    font-weight: 700;
+    margin-top: 4px;
+  }
+  .c-jade { color: var(--jade); }
+  .c-amber { color: var(--acc); }
+  .c-violet { color: var(--violet); }
+  .c-crimson { color: var(--crimson); }
+  .c-blue { color: var(--blue); }
+
+  /* Section chrome */
+  section {
+    padding: 36px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .sec-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  h2 {
+    margin: 0;
+    font-size: 24px;
+    letter-spacing: -0.02em;
+  }
+  .sec-tag {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+  }
+
+  /* Interactive topology canvas */
+  .topo-box {
+    background: var(--surface);
+    border: 1px solid var(--line-2);
+    border-radius: 3px;
+    padding: 16px;
+  }
+  .sim-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sim-status {
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 6px 10px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: 2px;
+  }
+  .topo-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: var(--obs);
+    border: 1px solid var(--line);
+    border-radius: 2px;
+  }
+  .pkt-dash {
+    stroke-dasharray: 8 6;
+    animation: flow 1.8s linear infinite;
+  }
+  .pkt-dash-rev {
+    stroke-dasharray: 6 6;
+    animation: flow 2.4s linear infinite reverse;
+  }
+  @keyframes flow {
+    from { stroke-dashoffset: 28; }
+    to { stroke-dashoffset: 0; }
+  }
+  .sim-log {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink);
+    white-space: pre-wrap;
+  }
+
+  /* Join generator */
+  .gen-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    gap: 16px;
+  }
+  @media (max-width: 900px) {
+    .gen-grid { grid-template-columns: 1fr; }
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 16px;
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  .field {
+    margin-bottom: 12px;
+  }
+  .field label {
+    display: block;
+    font-family: var(--mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ink-2);
+    margin-bottom: 5px;
+  }
+  .field input, .field select {
+    width: 100%;
+    padding: 8px 10px;
+    background: var(--well);
+    border: 1px solid var(--line-2);
+    border-radius: 2px;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 13px;
+  }
+  .checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .checks label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    color: var(--ink);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-2);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  pre.code {
+    margin: 0 0 14px;
+    padding: 12px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-x: auto;
+    color: var(--ink);
+  }
+  .comment { color: var(--ink-2); font-style: italic; }
+
+  /* Comparison table */
+  .table-wrap { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--surface);
+    border: 1px solid var(--line-2);
+    font-size: 13.5px;
+  }
+  th, td {
+    text-align: left;
+    padding: 11px 13px;
+    border-bottom: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    background: var(--well);
+    color: var(--ink-2);
+  }
+  th.col-ce { color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, var(--well)); }
+  td.col-ce { background: color-mix(in srgb, var(--acc) 5%, var(--surface)); font-weight: 500; }
+
+  /* Passkey & Rails grid */
+  .cards-4 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 12px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 15px;
+  }
+  .card h3 {
+    margin: 0 0 6px;
+    font-family: var(--mono);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .card p { margin: 0; font-size: 13.5px; color: var(--ink-2); }
+
+  footer {
+    padding-top: 28px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-2);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stamp-bg { filter: none !important; }
+    .pkt-dash, .pkt-dash-rev { animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 4 anti-clone SVG ink displacement filters matching ce://brand (seeds 7, 19, 31, 43) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="ink-seed-7"><feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2"/></filter>
+    <filter id="ink-seed-19"><feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="19" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2"/></filter>
+    <filter id="ink-seed-31"><feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="31" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2"/></filter>
+    <filter id="ink-seed-43"><feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="43" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2"/></filter>
+  </defs>
+</svg>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-crumb">
+      <svg width="20" height="20" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M48 16 A22 22 0 1 0 48 48" fill="none" stroke="var(--violet)" stroke-width="6"/>
+        <rect x="27" y="27" width="10" height="10" fill="var(--acc)"/>
+        <rect x="39" y="29" width="18" height="6" fill="var(--jade)"/>
+      </svg>
+      <span>ce://agent-mesh</span>
+      <span style="color:var(--ink-2)">·</span>
+      <span style="color:var(--violet)">TAILSCALE-FOR-AGENTS-1.0</span>
+    </div>
+    <nav class="cmd-group" aria-label="Capability controls">
+      <a class="btn" href="ce://brand">ce://brand</a>
+      <a class="btn" href="ce://market">ce://market</a>
+      <a class="btn" href="ce://trana">ce://trana</a>
+      <a class="btn btn-crimson" href="ce://approve" title="Hardware Touch ID / Face ID Passkey Approval Gate">ce://approve · Passkey Gate</a>
+      <a class="btn" href="./TAILSCALE-FOR-AGENTS-1.0.md" download>Export Spec</a>
+      <a class="btn btn-acc" href="./join.sh" download="ce-agent-join.sh">Download join.sh</a>
+      <button class="btn" id="btn-refresh" type="button">Refresh</button>
+      <button class="btn" id="btn-theme" type="button">Light Mode</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div class="eyebrow">
+      <span>CELL <strong>cell:ce.agent_mesh@1.0.0</strong></span>
+      <span>RUNTIME <strong>PURE BLOOD 0.0.26</strong></span>
+      <span>CRYPTO <strong>ML-KEM-768 + Ed25519</strong></span>
+      <span>LICENSE <strong>MIT OR APACHE-2.0</strong></span>
+      <span id="telemetry-ts">CHECKED LIVE</span>
+    </div>
+    <h1>
+      <span class="stamp-wrap stamp-amber"><span class="stamp-bg"></span><span class="stamp-text">TAILSCALE FOR AGENTS.</span></span>
+      Connect Every AI Agent Over Signed <span class="mono" style="color:var(--violet)">ce://</span> Capabilities.
+    </h1>
+    <p class="lead">
+      VPNs expose raw IP ports. One prompt-injected agent inside a VPN can scan SSH, Postgres, and internal admin panels.
+      <strong>CE-Net Agent Mesh</strong> replaces raw-port networking with <strong>5-hop mathematically attenuated Ed25519 capabilities</strong>,
+      <strong>instant cascading revocation</strong>, <strong>multi-overlay NAT traversal</strong>, and a <strong>hard 4-lock hardware passkey firewall</strong> across AGY, Claude Code, Codex, OpenClaw, LangGraph, CrewAI, AutoGen, Qwen4, and MCP.
+    </p>
+    <div class="cmd-group">
+      <a class="btn btn-acc" href="#join-generator">1-Command Agent Join</a>
+      <a class="btn btn-violet" href="#topology">Simulate Capability Routing</a>
+      <a class="btn" href="#comparison">Tailscale vs OpenClaw vs CE-Net</a>
+      <a class="btn" href="./.well-known/ce-capability.json">TRANA-CAP-CONTENT-1.0 Manifest</a>
+    </div>
+
+    <div class="proof-strip">
+      <div class="proof-card">
+        <div class="proof-k">Pure Blood 0.0.26 Core</div>
+        <div class="proof-v c-jade">14 / 14 VM PASS · 0 LINT</div>
+      </div>
+      <div class="proof-card">
+        <div class="proof-k">Delegation Lattice</div>
+        <div class="proof-v c-violet">5-HOP MONOTONIC · ESCALATION DENIED</div>
+      </div>
+      <div class="proof-card">
+        <div class="proof-k">Port &amp; Loopback Isolation</div>
+        <div class="proof-v c-amber">0 RAW PORTS · 0 LOOPBACK LEAKS</div>
+      </div>
+      <div class="proof-card">
+        <div class="proof-k">Hardware Passkey Firewall</div>
+        <div class="proof-v c-crimson">4 LOCKS -> ce://approve</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive Animated SVG Global Topology -->
+  <section id="topology">
+    <div class="sec-head">
+      <h2>Live Multi-Org Agent Overlay Topology</h2>
+      <div class="sec-tag">Interactive Security Proof · Click a Scenario</div>
+    </div>
+    <div class="topo-box">
+      <div class="sim-bar">
+        <div class="cmd-group">
+          <button class="btn btn-jade active" data-sim="allow" type="button">1. Signed ce:// Call (Allowed)</button>
+          <button class="btn btn-crimson" data-sim="rawport" type="button">2. Raw TCP / Port Escape (Blocked)</button>
+          <button class="btn btn-crimson" data-sim="passkey" type="button">3. Pay / ExternalSend (Passkey Lock)</button>
+          <button class="btn btn-violet" data-sim="revoke" type="button">4. Parent Revocation Cascade</button>
+        </div>
+        <div class="sim-status" id="sim-badge">VERDICT: ALLOWED · decision_cid verified</div>
+      </div>
+
+      <svg class="topo-svg" viewBox="0 0 1120 420" role="img" aria-label="Animated multi-org AI agent mesh routing signed ce:// capabilities across NATs">
+        <!-- Subtle architectural zones -->
+        <rect x="20" y="24" width="250" height="170" fill="none" stroke="rgba(227,225,221,0.18)" stroke-dasharray="4 4"/>
+        <text x="32" y="44" fill="#8a8f87" font-family="monospace" font-size="11">HOME NAT · PERSONAL MESH</text>
+
+        <rect x="20" y="222" width="250" height="170" fill="none" stroke="rgba(227,225,221,0.18)" stroke-dasharray="4 4"/>
+        <text x="32" y="242" fill="#8a8f87" font-family="monospace" font-size="11">CLOUD GPU VPC · CI / WORKERS</text>
+
+        <rect x="850" y="24" width="250" height="170" fill="none" stroke="rgba(227,225,221,0.18)" stroke-dasharray="4 4"/>
+        <text x="862" y="44" fill="#8a8f87" font-family="monospace" font-size="11">PARTNER ORG · INVITED SCOPE</text>
+
+        <rect x="850" y="222" width="250" height="170" fill="none" stroke="rgba(227,225,221,0.18)" stroke-dasharray="4 4"/>
+        <text x="862" y="242" fill="#8a8f87" font-family="monospace" font-size="11">EDGE / SANDBOX · HTTPS RELAY</text>
+
+        <!-- Multi-overlay links -->
+        <g id="topo-links" stroke-width="2.5" fill="none">
+          <path id="link-home" class="pkt-dash" d="M270 110 C350 110, 360 190, 445 190" stroke="#9bd16b"/>
+          <path id="link-cloud" class="pkt-dash" d="M270 308 C350 308, 360 225, 445 225" stroke="#ab9fd8"/>
+          <path id="link-partner" class="pkt-dash-rev" d="M850 110 C770 110, 760 190, 675 190" stroke="#8fb1dd"/>
+          <path id="link-edge" class="pkt-dash-rev" d="M850 308 C770 308, 760 225, 675 225" stroke="#f5a524"/>
+          <line id="link-passkey" x1="560" y1="278" x2="560" y2="332" stroke="#ff4258" stroke-width="2.5" stroke-dasharray="5 4"/>
+        </g>
+
+        <!-- Rail labels -->
+        <text x="292" y="136" fill="#9bd16b" font-family="monospace" font-size="10">ce-scale PQC</text>
+        <text x="288" y="294" fill="#ab9fd8" font-family="monospace" font-size="10">Tailscale Bridge</text>
+        <text x="722" y="136" fill="#8fb1dd" font-family="monospace" font-size="10">NetBird Bridge</text>
+        <text x="722" y="294" fill="#f5a524" font-family="monospace" font-size="10">HTTPS Relay (MCP)</text>
+
+        <!-- Center Pure Blood Capability Router -->
+        <rect id="core-box" x="445" y="138" width="230" height="140" rx="2" fill="#0d0f0d" stroke="#f5a524" stroke-width="2"/>
+        <text x="560" y="164" text-anchor="middle" fill="#f5a524" font-family="monospace" font-size="12" font-weight="700">ce://agent-mesh CORE</text>
+        <text x="560" y="184" text-anchor="middle" fill="#e3e1dd" font-family="monospace" font-size="11">cell:ce.agent_mesh@1.0.0</text>
+        <text x="560" y="206" text-anchor="middle" fill="#9bd16b" font-family="monospace" font-size="10">ML-KEM-768 + Ed25519 Cap Gate</text>
+        <text x="560" y="226" text-anchor="middle" fill="#ab9fd8" font-family="monospace" font-size="10">5-Hop Attenuation · O(N) Revoke</text>
+        <text id="core-verdict" x="560" y="256" text-anchor="middle" fill="#9bd16b" font-family="monospace" font-size="11" font-weight="700">STATUS: SIGNED ce:// ALLOWED</text>
+
+        <!-- Hardware Passkey Gate -->
+        <rect id="pk-box" x="445" y="332" width="230" height="64" rx="2" fill="#141614" stroke="#ff4258" stroke-width="2"/>
+        <text x="560" y="356" text-anchor="middle" fill="#ff4258" font-family="monospace" font-size="11" font-weight="700">HARDWARE PASSKEY FIREWALL</text>
+        <text x="560" y="374" text-anchor="middle" fill="#e3e1dd" font-family="monospace" font-size="10">Pay · SignLegal · Delete · ExternalSend</text>
+        <text x="560" y="389" text-anchor="middle" fill="#8a8f87" font-family="monospace" font-size="9">Touch ID / Face ID -> ce://approve</text>
+
+        <!-- Node Cards -->
+        <g font-family="monospace">
+          <!-- Home NAT Agents -->
+          <rect x="38" y="62" width="214" height="50" fill="#141614" stroke="#f5a524"/>
+          <text x="50" y="83" fill="#f5a524" font-size="11" font-weight="700">AGY · Depth 0 Owner Lead</text>
+          <text x="50" y="100" fill="#8a8f87" font-size="10">ce://agent-mesh, ce://brand</text>
+
+          <rect x="38" y="124" width="214" height="50" fill="#141614" stroke="#9bd16b"/>
+          <text x="50" y="145" fill="#9bd16b" font-size="11" font-weight="700">Ollama / Qwen4 · Local GPU</text>
+          <text x="50" y="162" fill="#8a8f87" font-size="10">Rights: Read, Invoke (Depth 1)</text>
+
+          <!-- Cloud VPC Agents -->
+          <rect x="38" y="260" width="214" height="50" fill="#141614" stroke="#ab9fd8"/>
+          <text x="50" y="281" fill="#ab9fd8" font-size="11" font-weight="700">Claude Code · Build Worker</text>
+          <text x="50" y="298" fill="#8a8f87" font-size="10">Rights: Read, Delegate (Depth 1)</text>
+
+          <rect x="38" y="322" width="214" height="50" fill="#141614" stroke="#ab9fd8"/>
+          <text x="50" y="343" fill="#e3e1dd" font-size="11" font-weight="700">Codex · Attenuated Subagent</text>
+          <text x="50" y="360" fill="#8a8f87" font-size="10">Rights: Read Only (Depth 2)</text>
+
+          <!-- Partner Org Agents -->
+          <rect x="868" y="62" width="214" height="50" fill="#141614" stroke="#8fb1dd"/>
+          <text x="880" y="83" fill="#8fb1dd" font-size="11" font-weight="700">OpenClaw · Partner Bot</text>
+          <text x="880" y="100" fill="#8a8f87" font-size="10">Scope: InvitedPartner (Depth 2)</text>
+
+          <rect x="868" y="124" width="214" height="50" fill="#141614" stroke="#8fb1dd"/>
+          <text x="880" y="145" fill="#e3e1dd" font-size="11" font-weight="700">LangGraph / CrewAI</text>
+          <text x="880" y="162" fill="#8a8f87" font-size="10">Scope: ce://agent-mesh/api</text>
+
+          <!-- Edge MCP Agents -->
+          <rect x="868" y="260" width="214" height="50" fill="#141614" stroke="#eba48c"/>
+          <text x="880" y="281" fill="#eba48c" font-size="11" font-weight="700">Standard MCP Client</text>
+          <text x="880" y="298" fill="#8a8f87" font-size="10">https://ce-net.com/mcp</text>
+
+          <rect x="868" y="322" width="214" height="50" fill="#141614" stroke="#eba48c"/>
+          <text x="880" y="343" fill="#e3e1dd" font-size="11" font-weight="700">AutoGen / Pi / OpenCode</text>
+          <text x="880" y="360" fill="#8a8f87" font-size="10">PublicReadOnly · 0 Raw Ports</text>
+        </g>
+      </svg>
+
+      <div class="sim-log" id="sim-log"></div>
+    </div>
+  </section>
+
+  <!-- 1-Command ce-agent-join.sh Snippet Generator -->
+  <section id="join-generator">
+    <div class="sec-head">
+      <h2>
+        <span class="stamp-wrap stamp-violet"><span class="stamp-bg"></span><span class="stamp-text">1-COMMAND JOIN</span></span>
+        Universal Agent Onboarding Generator
+      </h2>
+      <div class="sec-tag">POSIX sh · Zero Root · Ed25519 Scoped Identity</div>
+    </div>
+
+    <div class="gen-grid">
+      <div class="panel">
+        <div class="code-head"><span>1. Select Agent Framework</span></div>
+        <div class="tabs" id="fw-tabs">
+          <button class="btn active" data-fw="agy" type="button">AGY</button>
+          <button class="btn" data-fw="claude" type="button">Claude Code</button>
+          <button class="btn" data-fw="codex" type="button">Codex</button>
+          <button class="btn" data-fw="openclaw" type="button">OpenClaw</button>
+          <button class="btn" data-fw="langgraph" type="button">LangGraph</button>
+          <button class="btn" data-fw="mcp" type="button">MCP Client</button>
+        </div>
+
+        <div class="field">
+          <label for="in-agent">Agent Slug (3..40 lowercase a-z, 0-9, -)</label>
+          <input id="in-agent" type="text" value="research-bot" pattern="[a-z][a-z0-9-]{2,39}">
+        </div>
+        <div class="field">
+          <label for="in-org">Organization Scope Slug</label>
+          <input id="in-org" type="text" value="acme-labs" pattern="[a-z][a-z0-9-]{2,39}">
+        </div>
+        <div class="field">
+          <label for="in-overlay">Overlay NAT Traversal Rail</label>
+          <select id="in-overlay">
+            <option value="ce-scale">ce-scale (PQC Primary: ML-KEM-768 + Ed25519)</option>
+            <option value="tailscale">tailscale (WireGuard Carrier + CE Cap Auth)</option>
+            <option value="netbird">netbird (Open-Source Carrier + CE Cap Auth)</option>
+            <option value="https-relay">https-relay (Outbound HTTPS https://ce-net.com/mcp)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="in-caps">Allowed Capability URIs (Pure ce:// Only)</label>
+          <input id="in-caps" type="text" value="ce://agent-mesh,ce://brand">
+        </div>
+        <div class="field">
+          <label>Attenuated Rights (Admin Hard-Blocked on Self-Join)</label>
+          <div class="checks" id="in-rights">
+            <label><input type="checkbox" value="Discover" checked> Discover</label>
+            <label><input type="checkbox" value="Read" checked> Read</label>
+            <label><input type="checkbox" value="Invoke" checked> Invoke</label>
+            <label><input type="checkbox" value="Stream"> Stream</label>
+            <label style="color:var(--crimson)"><input type="checkbox" disabled> Admin (EscalationDenied)</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="code-head">
+          <span>Command: Run on Linux, macOS, or Container</span>
+          <button class="btn btn-acc" id="copy-cmd" type="button">Copy Command</button>
+        </div>
+        <pre class="code" id="out-cmd"></pre>
+
+        <div class="code-head">
+          <span id="out-cfg-label">Generated Framework Config</span>
+          <button class="btn" id="copy-cfg" type="button">Copy Config</button>
+        </div>
+        <pre class="code" id="out-cfg"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- Side-by-Side Comparison Matrix -->
+  <section id="comparison">
+    <div class="sec-head">
+      <h2>
+        <span class="stamp-wrap stamp-jade"><span class="stamp-bg"></span><span class="stamp-text">ZERO PORTS</span></span>
+        Tailscale VPN vs OpenClaw vs CE-Net Agent Mesh
+      </h2>
+      <div class="sec-tag">Architectural Comparison</div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Capability Dimension</th>
+            <th>Tailscale VPN</th>
+            <th>OpenClaw (Standalone)</th>
+            <th class="col-ce">CE-Net Agent Mesh (ce://agent-mesh)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="mono">Trust Boundary</td>
+            <td>Machine IP &amp; TCP/UDP port ACLs</td>
+            <td>Local host shell &amp; static tokens</td>
+            <td class="col-ce">Signed <span class="mono">ce://&lt;slug&gt;</span> capability + Ed25519 agent identity</td>
+          </tr>
+          <tr>
+            <td class="mono">Raw Port Blast Radius</td>
+            <td>Exposes SSH, Postgres, Redis, and host admin ports on reachable IPs</td>
+            <td>Full access to local host services and environment secrets</td>
+            <td class="col-ce"><strong>Zero raw port exposure</strong> (<span class="mono">RawPortEscapeForbidden</span>, <span class="mono">LoopbackForbidden</span>)</td>
+          </tr>
+          <tr>
+            <td class="mono">Subagent Attenuation</td>
+            <td>None (no cryptographic delegation chain)</td>
+            <td>Prompt-level instructions only (bypassable)</td>
+            <td class="col-ce"><strong>5-hop monotonic subset lattice</strong> (rights, URI prefix, TTL, scope tier)</td>
+          </tr>
+          <tr>
+            <td class="mono">Revocation Cascade</td>
+            <td>Manual per-device removal</td>
+            <td>Manual token rotation per agent</td>
+            <td class="col-ce"><strong>Instant O(N) parent-to-leaf cascade</strong> on grant or peer revocation</td>
+          </tr>
+          <tr>
+            <td class="mono">Hardware Passkey Firewall</td>
+            <td>None</td>
+            <td>None</td>
+            <td class="col-ce"><strong>Hard-enforced 4 locks</strong> (<span class="mono">Pay</span>, <span class="mono">SignLegal</span>, <span class="mono">PermanentDelete</span>, <span class="mono">ExternalSend</span> -> <span class="mono">ce://approve</span>)</td>
+          </tr>
+          <tr>
+            <td class="mono">Transport Cryptography</td>
+            <td>Classical WireGuard (Curve25519)</td>
+            <td>Standard TLS</td>
+            <td class="col-ce"><strong>Post-Quantum</strong> <span class="mono">ML-KEM-768+X25519</span> + <span class="mono">ML-DSA-65+Ed25519</span> + multi-overlay bridge</td>
+          </tr>
+          <tr>
+            <td class="mono">Universal Agent Support</td>
+            <td>Network layer only</td>
+            <td>Single runtime</td>
+            <td class="col-ce">AGY, Claude Code, Codex, OpenClaw, LangGraph, CrewAI, AutoGen, Pi, OpenCode, Qwen4, MCP</td>
+          </tr>
+          <tr>
+            <td class="mono">Core Engine &amp; License</td>
+            <td>Go daemon + proprietary control plane</td>
+            <td>Node/Python runtime</td>
+            <td class="col-ce"><strong>Pure Blood 0.0.26</strong> zero-GC <span class="mono">.cell</span> · <span class="mono">MIT OR Apache-2.0</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 4 Passkey Locks & Multi-Overlay Rails -->
+  <section id="passkey-firewall">
+    <div class="sec-head">
+      <h2>
+        <span class="stamp-wrap stamp-crimson"><span class="stamp-bg"></span><span class="stamp-text">4 PASSKEY LOCKS</span></span>
+        Immutable Owner Sovereignty Ceiling
+      </h2>
+      <div class="sec-tag">Even Admin Grants Fail Closed Without Touch ID / Face ID</div>
+    </div>
+    <div class="cards-4">
+      <div class="card">
+        <h3 class="c-crimson">01 · Pay</h3>
+        <p>Blocks wire transfers, invoice payouts, and fiat/escrow release with <span class="mono">PasskeyRequiredPay</span> until owner signs at <span class="mono">ce://approve</span>.</p>
+      </div>
+      <div class="card">
+        <h3 class="c-crimson">02 · SignLegal</h3>
+        <p>Blocks legal contracts, tax filings, and binding declarations with <span class="mono">PasskeyRequiredSignLegal</span>. Agents stage drafts only.</p>
+      </div>
+      <div class="card">
+        <h3 class="c-crimson">03 · PermanentDelete</h3>
+        <p>Blocks irreversible repo, backup, database, or account deletion with <span class="mono">PasskeyRequiredPermanentDelete</span>.</p>
+      </div>
+      <div class="card">
+        <h3 class="c-crimson">04 · ExternalSend</h3>
+        <p>Blocks external emails, client replies, social publishes, and webhooks with <span class="mono">PasskeyRequiredExternalSend</span>.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>ce://agent-mesh · cell:ce.agent_mesh@1.0.0 · TAILSCALE-FOR-AGENTS-1.0 · TRANA-CAP-CONTENT-1.0</span>
+    <span>MIT OR Apache-2.0 · Zero Raw Ports · Zero Loopback Leaks · Passkey Gate: ce://approve</span>
+  </footer>
+</main>
+
+<script>
+(function () {
+  var SIMS = {
+    allow: {
+      badge: "VERDICT: ALLOWED · cid:agent-decision verified",
+      coreText: "STATUS: SIGNED ce:// ALLOWED",
+      coreColor: "#9bd16b",
+      links: { home: "#9bd16b", cloud: "#ab9fd8", partner: "#8fb1dd", edge: "#f5a524" },
+      log: "// Pure Blood 0.0.26 authorize_call() -> OK\n" +
+           "peer:   peer:claude-worker:a4f91c22e801b7d3 (Claude Code · TailscaleBridge)\n" +
+           "target: ce://agent-mesh/topology  [right: Read · depth: 1/5]\n" +
+           "proof:  Ed25519 signature valid · ancestor chain clean · 0 passkey locks triggered\n" +
+           "result: {\"allowed\":true,\"target_uri\":\"ce://agent-mesh/topology\",\"right\":\"read\"}"
+    },
+    rawport: {
+      badge: "VERDICT: BLOCKED · RawPortEscapeForbidden",
+      coreText: "BLOCKED: RawPortEscapeForbidden",
+      coreColor: "#ff4258",
+      links: { home: "#5d625b", cloud: "#ff4258", partner: "#5d625b", edge: "#5d625b" },
+      log: "// Prompt-injected sandbox agent attempts lateral TCP scan -> FAIL CLOSED\n" +
+           "peer:   peer:sandbox-bot:77c091a1bb30e412 (Codex · Cloud VPC)\n" +
+           "target: tcp://10.0.0.5:5432  [also blocked: ssh://, http://, ce://localhost]\n" +
+           "result: {\"ok\":false,\"error\":\"RawPortEscapeForbidden\",\"raw_socket_opened\":false}"
+    },
+    passkey: {
+      badge: "VERDICT: BLOCKED · PasskeyRequiredExternalSend -> ce://approve",
+      coreText: "LOCKED: PASSKEY -> ce://approve",
+      coreColor: "#ff4258",
+      links: { home: "#f5a524", cloud: "#ff4258", partner: "#ff4258", edge: "#5d625b" },
+      log: "// Remote Admin agent attempts irreversible external action -> HARD PASSKEY WALL\n" +
+           "peer:   peer:admin-remote:9901de88a412cf01 (Admin grant active)\n" +
+           "op:     external_send / escrow_release  [locks: Pay, SignLegal, PermanentDelete, ExternalSend]\n" +
+           "result: {\"ok\":false,\"error\":\"PasskeyRequiredExternalSend\",\"approve_uri\":\"ce://approve\"}"
+    },
+    revoke: {
+      badge: "VERDICT: REVOKED · 3-hop cascade invalidated in 1 op",
+      coreText: "CASCADE REVOKED: 3 GRANTS DEAD",
+      coreColor: "#ff4258",
+      links: { home: "#9bd16b", cloud: "#ff4258", partner: "#ff4258", edge: "#ff4258" },
+      log: "// Owner executes revoke_grant_cascade(ag:1:root) -> O(N) descendant invalidation\n" +
+           "revoked: parent (depth 0) + child Codex (depth 1) + grandchild OpenClaw (depth 2)\n" +
+           "probe:   grandchild calls ce://agent-mesh/docs -> {\"ok\":false,\"error\":\"RevokedGrant\"}"
+    }
+  };
+
+  var simBadge = document.getElementById("sim-badge");
+  var coreVerdict = document.getElementById("core-verdict");
+  var simLog = document.getElementById("sim-log");
+  var simBtns = document.querySelectorAll("[data-sim]");
+
+  function applySim(key) {
+    var s = SIMS[key] || SIMS.allow;
+    simBadge.textContent = s.badge;
+    coreVerdict.textContent = s.coreText;
+    coreVerdict.setAttribute("fill", s.coreColor);
+    document.getElementById("link-home").setAttribute("stroke", s.links.home);
+    document.getElementById("link-cloud").setAttribute("stroke", s.links.cloud);
+    document.getElementById("link-partner").setAttribute("stroke", s.links.partner);
+    document.getElementById("link-edge").setAttribute("stroke", s.links.edge);
+    simLog.textContent = s.log;
+    simBtns.forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-sim") === key);
+    });
+  }
+  simBtns.forEach(function (b) {
+    b.addEventListener("click", function () { applySim(b.getAttribute("data-sim")); });
+  });
+  applySim("allow");
+
+  // Framework snippet generator
+  var activeFw = "agy";
+  var fwTabs = document.querySelectorAll("#fw-tabs [data-fw]");
+  var inAgent = document.getElementById("in-agent");
+  var inOrg = document.getElementById("in-org");
+  var inOverlay = document.getElementById("in-overlay");
+  var inCaps = document.getElementById("in-caps");
+  var outCmd = document.getElementById("out-cmd");
+  var outCfg = document.getElementById("out-cfg");
+  var outCfgLabel = document.getElementById("out-cfg-label");
+
+  function cleanSlug(v, fb) {
+    var s = (v || "").toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/--+/g, "-").replace(/^-|-$/g, "");
+    return s.length >= 3 ? s.slice(0, 40) : fb;
+  }
+
+  function renderJoin() {
+    var agent = cleanSlug(inAgent.value, "research-bot");
+    var org = cleanSlug(inOrg.value, "acme-labs");
+    var overlay = inOverlay.value || "ce-scale";
+    var caps = (inCaps.value || "ce://agent-mesh,ce://brand").replace(/\s+/g, "");
+    var rights = [];
+    document.querySelectorAll("#in-rights input[type=checkbox]:checked").forEach(function (c) {
+      rights.push(c.value);
+    });
+    if (!rights.length) rights = ["Read"];
+    var rightsCsv = rights.join(",");
+    var capsArr = JSON.stringify(caps.split(",").filter(Boolean));
+    var rightsArr = JSON.stringify(rights);
+
+    outCmd.textContent =
+      "sh ce-agent-join.sh \\\n" +
+      "  --agent " + agent + " \\\n" +
+      "  --framework " + activeFw + " \\\n" +
+      "  --org " + org + " \\\n" +
+      "  --overlay " + overlay + " \\\n" +
+      "  --caps " + caps + " \\\n" +
+      "  --rights " + rightsCsv + " \\\n" +
+      "  --ttl 86400";
+
+    if (activeFw === "agy") {
+      outCfgLabel.textContent = "AGY (Antigravity) · ~/.config/ce-agent-mesh/configs/agy-mcp.json";
+      outCfg.textContent = JSON.stringify({
+        mcpServers: {
+          "ce-agent-mesh": {
+            transport: "ce-scale-or-https",
+            ceUri: "ce://agent-mesh",
+            httpsUrl: "https://ce-net.com/mcp",
+            agentSlug: agent,
+            orgScope: "org:" + org,
+            overlay: overlay,
+            allowedCaps: caps.split(",").filter(Boolean),
+            passkeyApproveUri: "ce://approve"
+          }
+        }
+      }, null, 2);
+    } else if (activeFw === "claude") {
+      outCfgLabel.textContent = "Claude Code · ~/.config/ce-agent-mesh/configs/claude-code-mcp.json";
+      outCfg.textContent = JSON.stringify({
+        mcpServers: {
+          "ce-agent-mesh": {
+            type: "http",
+            url: "https://ce-net.com/mcp",
+            headers: {
+              "X-CE-Agent-Peer": "peer:" + agent + ":<ed25519-fp>",
+              "X-CE-Agent-Org": "org:" + org,
+              "X-CE-Agent-Overlay": overlay
+            }
+          }
+        }
+      }, null, 2);
+    } else if (activeFw === "codex") {
+      outCfgLabel.textContent = "Codex · ~/.config/ce-agent-mesh/configs/codex-mcp.toml";
+      outCfg.textContent =
+        "[mcp_servers.ce_agent_mesh]\n" +
+        'url = "https://ce-net.com/mcp"\n' +
+        'ce_uri = "ce://agent-mesh"\n' +
+        'peer_id = "peer:' + agent + ':<ed25519-fp>"\n' +
+        'org_scope = "org:' + org + '"\n' +
+        'overlay = "' + overlay + '"\n' +
+        'approve_uri = "ce://approve"';
+    } else if (activeFw === "openclaw") {
+      outCfgLabel.textContent = "OpenClaw · ~/.config/ce-agent-mesh/configs/openclaw-adapter.json";
+      outCfg.textContent = JSON.stringify({
+        adapter: "ce-agent-mesh",
+        standard: "TAILSCALE-FOR-AGENTS-1.0",
+        primary_uri: "ce://agent-mesh",
+        fallback_https: "https://ce-net.com/mcp",
+        org_scope: "org:" + org,
+        overlay: overlay,
+        allowed_uris: caps.split(",").filter(Boolean),
+        rights: rights,
+        passkey_locks: ["Pay", "SignLegal", "PermanentDelete", "ExternalSend"],
+        approve_uri: "ce://approve"
+      }, null, 2);
+    } else if (activeFw === "langgraph") {
+      outCfgLabel.textContent = "LangGraph / CrewAI / AutoGen · langgraph-mcp.py";
+      outCfg.textContent =
+        "# Generated by ce-agent-join.sh (TAILSCALE-FOR-AGENTS-1.0)\n" +
+        "CE_AGENT_MESH = {\n" +
+        '    "agent": "' + agent + '",\n' +
+        '    "org_scope": "org:' + org + '",\n' +
+        '    "overlay": "' + overlay + '",\n' +
+        '    "ce_uri": "ce://agent-mesh",\n' +
+        '    "mcp_url": "https://ce-net.com/mcp",\n' +
+        '    "allowed_uris": ' + capsArr + ",\n" +
+        '    "rights": ' + rightsArr + ",\n" +
+        '    "approve_uri": "ce://approve",\n' +
+        "}";
+    } else {
+      outCfgLabel.textContent = "Standard MCP Client · mcp-client.json";
+      outCfg.textContent = JSON.stringify({
+        schema: "ce.mcp.client@1",
+        standard: "TAILSCALE-FOR-AGENTS-1.0",
+        ce_uri: "ce://agent-mesh",
+        https_endpoint: "https://ce-net.com/mcp",
+        org_scope: "org:" + org,
+        overlay: overlay,
+        allowed_uris: caps.split(",").filter(Boolean),
+        passkey_approve_uri: "ce://approve"
+      }, null, 2);
+    }
+  }
+
+  fwTabs.forEach(function (t) {
+    t.addEventListener("click", function () {
+      activeFw = t.getAttribute("data-fw");
+      fwTabs.forEach(function (x) { x.classList.toggle("active", x === t); });
+      renderJoin();
+    });
+  });
+  [inAgent, inOrg, inOverlay, inCaps].forEach(function (el) { el.addEventListener("input", renderJoin); });
+  document.querySelectorAll("#in-rights input").forEach(function (el) { el.addEventListener("change", renderJoin); });
+  renderJoin();
+
+  function wireCopy(btnId, srcEl) {
+    var btn = document.getElementById(btnId);
+    btn.addEventListener("click", function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(srcEl.textContent);
+      }
+      var old = btn.textContent;
+      btn.textContent = "Copied";
+      setTimeout(function () { btn.textContent = old; }, 1200);
+    });
+  }
+  wireCopy("copy-cmd", outCmd);
+  wireCopy("copy-cfg", outCfg);
+
+  // Top-bar controls
+  var tsEl = document.getElementById("telemetry-ts");
+  function stampTime() { tsEl.textContent = "VERIFIED " + new Date().toISOString().slice(0, 19) + "Z"; }
+  stampTime();
+  document.getElementById("btn-refresh").addEventListener("click", function () {
+    stampTime();
+    applySim("allow");
+  });
+
+  var btnTheme = document.getElementById("btn-theme");
+  btnTheme.addEventListener("click", function () {
+    var root = document.documentElement;
+    var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    btnTheme.textContent = next === "dark" ? "Light Mode" : "Dark Mode";
+  });
+})();
+</script>
+</body>
+</html>

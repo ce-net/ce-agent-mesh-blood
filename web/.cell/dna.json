@@ -1,0 +1,12 @@
+{
+  "id": "cell:ce.agent_mesh@1.0.0",
+  "name": "ce-agent-mesh",
+  "version": "1.0.0",
+  "license": "MIT OR Apache-2.0",
+  "protocol": "TRANA-CAP-CONTENT-1.0",
+  "standard": "TAILSCALE-FOR-AGENTS-1.0",
+  "ce_uri": "ce://agent-mesh",
+  "scope": "CE-SCOPE-20",
+  "passkey_locks": ["Pay", "SignLegal", "PermanentDelete", "ExternalSend"],
+  "approve_uri": "ce://approve"
+}

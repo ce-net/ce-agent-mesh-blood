@@ -1,0 +1,31 @@
+{
+  "id": "cell:ce.agent_mesh@1.0.0",
+  "name": "ce-agent-mesh",
+  "version": "1.0.0",
+  "license": "MIT OR Apache-2.0",
+  "kind": "ce.agent.mesh.core@1",
+  "protocol": "TRANA-CAP-CONTENT-1.0",
+  "standard": "TAILSCALE-FOR-AGENTS-1.0",
+  "ce_uri": "ce://agent-mesh",
+  "runtime": "pure-blood-0.0.26",
+  "description": "Tailscale for Agents: Pure Blood 0.0.26 agent peer enrollment, 5-hop hierarchical Ed25519 capability attenuation, instant cascading revocation, raw-port/loopback denial, and hard 4-lock hardware passkey firewall.",
+  "entrypoint": "./bin/ce-agent-mesh-core",
+  "capabilities": [
+    "ce.agent_mesh:enroll",
+    "ce.agent_mesh:delegate",
+    "ce.agent_mesh:revoke",
+    "ce.agent_mesh:verify"
+  ],
+  "security": {
+    "default_deny": true,
+    "raw_port_escape_forbidden": true,
+    "loopback_forbidden": true,
+    "secret_scanner": true,
+    "attenuation_monotonic": true,
+    "max_delegation_depth": 5,
+    "cascading_revocation": true,
+    "passkey_locks": ["Pay", "SignLegal", "PermanentDelete", "ExternalSend"],
+    "approve_uri": "ce://approve",
+    "pqc_transport": "ML-KEM-768+X25519/ML-DSA-65+Ed25519/ChaCha20-Poly1305"
+  }
+}

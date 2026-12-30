@@ -1,0 +1,20 @@
+{
+  "schema": "ce.capability.manifest@1",
+  "protocol": "TRANA-CAP-CONTENT-1.0",
+  "kind": "trana.content.provider@1",
+  "provider_id": "cap:agent-mesh",
+  "ce_uri": "ce://agent-mesh",
+  "title": "CE-Net Agent Mesh — Tailscale for Agents (v1.0)",
+  "owner": "org:ce-net",
+  "status": "live",
+  "version": "1.0.0",
+  "license": "MIT OR Apache-2.0",
+  "standard": "TAILSCALE-FOR-AGENTS-1.0",
+  "cell_id": "cell:ce.agent_mesh@1.0.0",
+  "catalog_path": "/api/trana/catalog",
+  "embed_supported": true,
+  "languages": ["en"],
+  "required_cap": "net.scale:app:agent-mesh",
+  "passkey_locks": ["Pay", "SignLegal", "PermanentDelete", "ExternalSend"],
+  "approve_uri": "ce://approve"
+}
